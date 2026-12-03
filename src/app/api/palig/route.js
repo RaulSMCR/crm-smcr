@@ -1,7 +1,8 @@
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePaligOperator } from "@/lib/palig-auth";
-import { generarFormularioDeFacturaPalig, generarPagoPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
+import { generarFormularioDeFactura, generarPagoPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
+import { PALIG_PROFESSIONAL_SLUG } from "@/lib/palig-policy";
 import { PaligError } from "@/lib/palig-pdf";
 import { submitInvoiceToFe } from "@/lib/fe/submit";
 import { processPaymentDeliveries } from "@/lib/payment-deliveries";
@@ -14,11 +15,15 @@ export async function POST(request) {
   if (auth.error) return auth.error;
   try {
     const fd = await request.formData();
-    // Con una factura ya emitida solo se genera el formulario; si no, el pago
-    // emite la factura nueva. La sesión es opcional: el eje es el comprobante.
+    // Con una factura ya emitida solo se genera el formulario, sin comprobante
+    // (lo usa «Pagos sin formulario»); si no, el pago emite la factura nueva.
+    // La sesión es opcional: el eje es el comprobante.
     const invoiceId = fd.get("invoiceId") || null;
+    const raul = invoiceId
+      ? await prisma.professionalProfile.findUnique({ where: { slug: PALIG_PROFESSIONAL_SLUG }, select: { id: true } })
+      : null;
     const claim = invoiceId
-      ? await generarFormularioDeFacturaPalig(prisma, { patientId: fd.get("patientId"), invoiceId, proof: fd.get("proof") })
+      ? await generarFormularioDeFactura(prisma, { professionalId: raul?.id, invoiceId })
       : await generarPagoPalig(prisma, {
           patientId: fd.get("patientId"), appointmentId: fd.get("appointmentId") || null,
           monto: Number(fd.get("monto")), confirmado: fd.get("confirmado") === "true", montoRevisado: fd.get("montoRevisado") === "true",

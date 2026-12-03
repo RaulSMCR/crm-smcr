@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ register: vi.fn(), read: vi.fn(), download: vi
 vi.mock("@/lib/pagos-manuales", () => ({ registrarPagoManual: mocks.register }));
 vi.mock("@/lib/palig-storage", () => ({ leerArchivoPalig: mocks.read, descargarPlantillaPalig: mocks.download, guardarPalig: mocks.save }));
 vi.mock("@/lib/palig-pdf", async (original) => ({ ...await original(), validarPlantillaPalig: mocks.validate, completarPalig: mocks.fill }));
-import { generarFormularioDeFacturaPalig, generarPagoPalig, generarTramiteDePago, resumenPalig } from "@/lib/palig-service";
+import { facturasSinFormularioPalig, generarFormularioDeFactura, generarPagoPalig, generarTramiteDePago, resumenPalig } from "@/lib/palig-service";
 
 // 21-oct-2026 a las 17:00 CR.
 const AHORA = new Date("2026-10-21T23:00:00Z");
@@ -146,52 +146,71 @@ describe("pago PALIG por comprobante", () => {
 });
 
 describe("formulario para una factura ya emitida", () => {
-  // La 0205: pagos manuales, con la sesión del 21-oct, pago registrado a las 22:48 CR.
+  // La 0224: pagos manuales del admin (guarda la referencia, no la imagen); la
+  // paciente entregó su formulario PALIG días después de pagar.
   const factura = {
-    id: "inv205", contactId: "u1", professionalId: "p1", invoiceType: "CUSTOMER_INVOICE", status: "PAID",
-    paymentDate: new Date("2026-10-22T04:48:00Z"), total: 40000, appointmentId: "a1", insuranceClaim: null,
+    id: "inv224", professionalId: "p1", invoiceType: "CUSTOMER_INVOICE", status: "PAID",
+    paymentDate: new Date("2026-11-27T00:57:00Z"), appointmentId: "a1", insuranceClaim: null, creditNotes: [],
+    contact: { id: "u1", isActive: true, insuranceName: "PALIG", insuranceTemplateUrl: "insurance-templates/u1/a.pdf", insuranceTemplateProId: "p1" },
   };
+  const pedido = { professionalId: "p1", invoiceId: "inv224" };
   beforeEach(() => {
-    db.invoice = { findUnique: vi.fn().mockResolvedValue(factura) };
+    db.invoice = { findUnique: vi.fn().mockResolvedValue(factura), findMany: vi.fn().mockResolvedValue([]) };
     db.insuranceClaim.create = vi.fn().mockResolvedValue({});
   });
 
-  it("no emite otra factura: crea el trámite sobre la existente con su fecha de pago", async () => {
-    expect(await generarFormularioDeFacturaPalig(db, { patientId: "u1", invoiceId: "inv205", proof: {} })).toEqual(claim);
+  it("no emite otra factura ni pide comprobante: el trámite va sobre la existente con su fecha de pago", async () => {
+    expect(await generarFormularioDeFactura(db, pedido)).toEqual(claim);
     expect(mocks.register).not.toHaveBeenCalled();
+    expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.fill.mock.calls[0][1]).toEqual({ date: factura.paymentDate, final: true });
     expect(db.insuranceClaim.create.mock.calls[0][0].data).toMatchObject({
-      invoiceId: "inv205", patientId: "u1", professionalId: "p1", appointmentId: "a1", paymentDate: factura.paymentDate, status: "PENDING_SIGNED_FORM",
+      invoiceId: "inv224", patientId: "u1", professionalId: "p1", appointmentId: "a1", paymentDate: factura.paymentDate, status: "PENDING_SIGNED_FORM",
     });
+    expect(db.insuranceClaim.create.mock.calls[0][0].data.paymentProofUrl).toBeUndefined();
   });
 
   it("no vincula la sesión si otro trámite ya la tiene", async () => {
-    db.insuranceClaim.findUnique.mockImplementation(async ({ where }) => (where.appointmentId ? { id: "otro" } : claim));
-    await generarFormularioDeFacturaPalig(db, { patientId: "u1", invoiceId: "inv205", proof: {} });
+    db.insuranceClaim.findUnique.mockImplementation(async ({ where }) => (where.appointmentId ? { id: "otro" } : where.invoiceId ? null : claim));
+    await generarFormularioDeFactura(db, pedido);
     expect(db.insuranceClaim.create.mock.calls[0][0].data.appointmentId).toBeNull();
   });
 
   it.each([
-    [{ contactId: "otro" }, "no es de este paciente"],
-    [{ professionalId: "otro" }, "no es de este paciente"],
+    [{ professionalId: "otro" }, "Factura no encontrada"],
+    [{ invoiceType: "CUSTOMER_CREDIT_NOTE" }, "Factura no encontrada"],
     [{ status: "CANCELLED" }, "pago registrado"],
+    // La 0221, anulada por la nota de crédito 0100.
+    [{ creditNotes: [{ id: "nc100" }] }, "anulada con una nota de crédito"],
     [{ insuranceClaim: { id: "ya" } }, "ya tiene su formulario"],
+    [{ contact: { ...factura.contact, insuranceName: null } }, "no tiene PALIG"],
+    [{ contact: { ...factura.contact, insuranceTemplateUrl: null } }, "Falta la plantilla"],
+    // Una plantilla con los datos de otro profesional no sale con esta factura.
+    [{ contact: { ...factura.contact, insuranceTemplateProId: "otro" } }, "Falta la plantilla"],
   ])("rechaza %j sin guardar archivos", async (cambio, texto) => {
     db.invoice.findUnique.mockResolvedValue({ ...factura, ...cambio });
-    await expect(generarFormularioDeFacturaPalig(db, { patientId: "u1", invoiceId: "inv205", proof: {} })).rejects.toThrow(texto);
+    await expect(generarFormularioDeFactura(db, pedido)).rejects.toThrow(texto);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("exige la plantilla del paciente", async () => {
-    db.user.findUnique.mockResolvedValue({ ...paciente, insuranceTemplateUrl: null });
-    await expect(generarFormularioDeFacturaPalig(db, { patientId: "u1", invoiceId: "inv205", proof: {} })).rejects.toThrow("plantilla");
+  it("un profesional no genera el formulario de la factura de otro", async () => {
+    await expect(generarFormularioDeFactura(db, { professionalId: "p2", invoiceId: "inv224" })).rejects.toThrow("Factura no encontrada");
+    await expect(generarFormularioDeFactura(db, { professionalId: null, invoiceId: "inv224" })).rejects.toThrow("Factura no encontrada");
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("un doble envío devuelve el trámite que ganó", async () => {
-    db.insuranceClaim.create.mockRejectedValue({ code: "P2002" });
-    // El que ganó ya existe sobre la misma factura.
-    db.insuranceClaim.findUnique.mockImplementation(async ({ where }) => (where.invoiceId || where.id ? claim : null));
-    expect(await generarFormularioDeFacturaPalig(db, { patientId: "u1", invoiceId: "inv205", proof: {} })).toEqual(claim);
+  it("la lista trae solo pacientes PALIG, sin anuladas ni ya tramitadas, y marca la plantilla", async () => {
+    const contacto = (id, extra = {}) => ({ id, name: id, insuranceName: "PALIG", insuranceTemplateUrl: "t.pdf", insuranceTemplateProId: "p1", ...extra });
+    db.invoice.findMany.mockResolvedValue([
+      { id: "f1", invoiceNumber: "0224", total: 30000, paymentDate: factura.paymentDate, contact: contacto("u1") },
+      { id: "f2", invoiceNumber: "0225", total: 30000, paymentDate: factura.paymentDate, contact: contacto("u2", { insuranceName: "INS" }) },
+      { id: "f3", invoiceNumber: "0226", total: 30000, paymentDate: factura.paymentDate, contact: contacto("u3", { insuranceTemplateProId: "otro" }) },
+    ]);
+    const lista = await facturasSinFormularioPalig(db, "p1", { ahora: AHORA });
+    expect(lista.map((f) => [f.invoiceNumber, f.templateReady])).toEqual([["0224", true], ["0226", false]]);
+    const where = db.invoice.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ professionalId: "p1", status: "PAID", insuranceClaim: null, creditNotes: { none: { status: { not: "CANCELLED" } } } });
+    expect(await facturasSinFormularioPalig(db, null)).toEqual([]);
   });
 });
 

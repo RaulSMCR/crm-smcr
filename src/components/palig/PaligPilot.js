@@ -2,14 +2,16 @@
 
 // Piloto PALIG en tres pasos, en el orden en que se usan:
 //   1. La plantilla de cada paciente: el formulario que Raúl deja listo una vez.
-//   2. Con cada comprobante SINPE: factura (nueva o la ya emitida) y formulario
-//      con la fecha del pago.
+//   2. Con cada comprobante SINPE: factura y formulario con la fecha del pago.
 //   3. El formulario firmado: se firma desde acá (o se sube firmado a mano) y le
 //      llega al paciente por correo, con la factura si Hacienda ya la aceptó.
+//      Arriba, los pagos que ya se facturaron sin formulario (pagos manuales,
+//      ONVO antes de la plantilla), con un botón para generarlo.
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import VisorPdf from "@/components/palig/VisorPdf";
+import PagosSinFormulario from "@/components/palig/PagosSinFormulario";
 import { avisoDeMontoPalig } from "@/lib/palig-policy";
 
 const inputClass = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
@@ -217,12 +219,10 @@ export function Documents({ initial, aMano = true }) {
   </article>;
 }
 
-export default function PaligPilot({ sessions, patients, invoices = [], recent, today }) {
+export default function PaligPilot({ sessions, patients, sinFormulario = [], recent, today }) {
   const router = useRouter();
-  // Paso 2. El eje es el comprobante: se elige el paciente; la factura puede
-  // ser nueva o una ya emitida, y la sesión es opcional.
+  // Paso 2. El eje es el comprobante: se elige el paciente y la sesión es opcional.
   const [payerId, setPayerId] = useState("");
-  const [invoiceId, setInvoiceId] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [amount, setAmount] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -240,10 +240,8 @@ export default function PaligPilot({ sessions, patients, invoices = [], recent, 
 
   const payer = patients.find((p) => p.id === payerId);
   const payerSessions = sessions.filter((s) => s.patientId === payerId);
-  const payerInvoices = invoices.filter((i) => i.patientId === payerId);
-  const factura = payerInvoices.find((i) => i.id === invoiceId);
   const patient = patients.find((p) => p.id === patientId);
-  const avisoMonto = payer && !factura ? avisoDeMontoPalig(amount, payer.montoHabitual) : null;
+  const avisoMonto = payer ? avisoDeMontoPalig(amount, payer.montoHabitual) : null;
 
   async function generate(e) {
     e.preventDefault();
@@ -251,19 +249,15 @@ export default function PaligPilot({ sessions, patients, invoices = [], recent, 
     setBusy(true); setMessage(""); setResult(null);
     const fd = new FormData();
     fd.set("patientId", payerId); fd.set("confirmado", "true"); fd.set("proof", proof);
-    if (factura) {
-      fd.set("invoiceId", factura.id);
-    } else {
-      fd.set("monto", amount);
-      if (avisoMonto && montoRevisado) fd.set("montoRevisado", "true");
-      if (sessionId) fd.set("appointmentId", sessionId);
-    }
+    fd.set("monto", amount);
+    if (avisoMonto && montoRevisado) fd.set("montoRevisado", "true");
+    if (sessionId) fd.set("appointmentId", sessionId);
     try {
       const response = await fetch("/api/palig", { method: "POST", body: fd });
       const json = await response.json();
       if (!response.ok) throw new Error(json.message || "No se pudo completar la operación.");
       setResult({ ...json, patientName: payer.name });
-      setConfirmed(false); setProof(null); setPayerId(""); setInvoiceId(""); setSessionId(""); setAmount(""); setMontoRevisado(false);
+      setConfirmed(false); setProof(null); setPayerId(""); setSessionId(""); setAmount(""); setMontoRevisado(false);
       if (proofInput.current) proofInput.current.value = "";
       router.refresh();
     } catch (error) { setMessage(error.message || "Se perdió la conexión. Actualice para comprobar si los documentos ya se generaron."); }
@@ -327,26 +321,13 @@ export default function PaligPilot({ sessions, patients, invoices = [], recent, 
       <p className="text-sm text-slate-600">Profesional: <strong>Raúl Olmedo</strong> · Pago: <strong>SINPE Móvil</strong> · Hoy: <strong>{date(`${today}T12:00:00-06:00`)}</strong></p>
       <fieldset disabled={busy} className="space-y-4">
         <label className="block text-sm font-medium">Paciente que pagó
-          <select required value={payerId} onChange={(e) => { setPayerId(e.target.value); setInvoiceId(""); setSessionId(""); setAmount(""); setConfirmed(false); }} className={inputClass}>
+          <select required value={payerId} onChange={(e) => { setPayerId(e.target.value); setSessionId(""); setAmount(""); setConfirmed(false); }} className={inputClass}>
             <option value="">Seleccione el paciente</option>
             {patients.map((p) => <option key={p.id} value={p.id}>{p.name}{p.templateReady ? "" : " · falta plantilla"}</option>)}
           </select>
         </label>
         {payer && !payer.templateReady && <p className="text-sm text-amber-800">Este paciente todavía no tiene plantilla: guárdela primero en el paso 1.</p>}
         {payer && (
-          <label className="block text-sm font-medium">Factura
-            <select value={invoiceId} onChange={(e) => { setInvoiceId(e.target.value); setSessionId(""); setConfirmed(false); }} className={inputClass}>
-              <option value="">Emitir una factura nueva con la fecha de hoy</option>
-              {payerInvoices.map((i) => <option key={i.id} value={i.id}>Ya emitida: {i.label}</option>)}
-            </select>
-            <span className="mt-1 block text-xs text-slate-500">
-              {factura
-                ? "No se emite otra factura: se genera solo el formulario, con la fecha de pago de esta factura."
-                : "Si el pago ya se facturó (por ejemplo, desde pagos manuales), elíjalo aquí para no facturarlo dos veces."}
-            </span>
-          </label>
-        )}
-        {payer && !factura && (
           <>
             <label className="block text-sm font-medium">Sesión que queda pagada (opcional)
               <select value={sessionId} onChange={(e) => { const s = payerSessions.find((item) => item.id === e.target.value); setSessionId(e.target.value); if (s) setAmount(String(s.amount)); setMontoRevisado(false); }} className={inputClass}>
@@ -370,12 +351,10 @@ export default function PaligPilot({ sessions, patients, invoices = [], recent, 
           <span className="mt-1 block text-xs text-slate-500">PDF, JPG o PNG, hasta 4 MB.</span>
         </label>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" />
-          {factura
-            ? "Confirmo que este comprobante corresponde al pago de la factura elegida."
-            : "Confirmo que recibí hoy este monto por SINPE Móvil. La factura y la fecha de atención del formulario quedan con la fecha de hoy."}
+          Confirmo que recibí hoy este monto por SINPE Móvil. La factura y la fecha de atención del formulario quedan con la fecha de hoy.
         </label>
-        <button type="submit" className={buttonClass} disabled={!payer?.templateReady || !proof || !confirmed || busy || (!factura && !(Number(amount) > 0)) || (avisoMonto && !montoRevisado)}>
-          {busy ? "Procesando…" : factura ? "Generar el formulario" : "Emitir factura y generar el formulario"}
+        <button type="submit" className={buttonClass} disabled={!payer?.templateReady || !proof || !confirmed || busy || !(Number(amount) > 0) || (avisoMonto && !montoRevisado)}>
+          {busy ? "Procesando…" : "Emitir factura y generar el formulario"}
         </button>
       </fieldset>
       <p className="text-xs text-slate-500">La factura se envía a Hacienda y le llega al paciente por el correo habitual cuando la acepta. El formulario conserva todo lo de la plantilla; el sistema solo completa la fecha de atención.</p>
@@ -386,6 +365,7 @@ export default function PaligPilot({ sessions, patients, invoices = [], recent, 
     {/* ── Paso 3 ─────────────────────────────────────────────────────────── */}
     <section className="space-y-3">
       <h2 className="flex items-center gap-3 text-xl font-bold"><span className={PASO}>3</span>Firmar y enviar</h2>
+      <PagosSinFormulario facturas={sinFormulario} endpoint="/api/palig" faltaPlantilla="Falta la plantilla: guárdela en el paso 1." />
       <p className="text-sm text-slate-600">Los formularios que todavía no le llegaron al paciente. Tóquelo en «Firmar», revíselo y envíelo: le llega por correo con la factura si Hacienda ya la aceptó. Una vez enviado sale de esta lista.</p>
       {recent.filter((c) => c.id !== result?.id).map((c) => <Documents key={`${c.id}-${c.feStatus}-${c.emailSent}`} initial={c} />)}
       {!recent.length && !result && <p className="text-sm text-slate-500">No hay formularios pendientes de enviar.</p>}

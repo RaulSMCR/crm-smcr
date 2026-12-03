@@ -91,6 +91,7 @@ export default async function ProHoyPage({ searchParams }) {
       locationNotes: true,
       meetLink: true,
       acuerdoId: true,
+      patientId: true,
       patient: { select: { name: true, phone: true } },
       service: { select: { title: true } },
     },

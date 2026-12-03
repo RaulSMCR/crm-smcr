@@ -2,6 +2,7 @@
 // Una cita en la pantalla «Hoy» de la app de profesionales. Sin hooks: se pinta
 // en el servidor. Meet y WhatsApp son enlaces comunes; cerrar la sesión y
 // aceptar, reagendar o cancelar corren en el navegador.
+import Link from "next/link";
 import AccionesDeCita from "@/components/pro/AccionesDeCita";
 import CerrarSesion from "@/components/pro/CerrarSesion";
 import { detalleLugarCita } from "@/lib/lugar-cita";
@@ -81,7 +82,16 @@ export default function CitaDelDia({ cita, porCerrar = false, mostrarDia = false
               <span className="ml-2 text-sm font-medium text-neutral-500">{formatDayTab(new Date(cita.date))}</span>
             ) : null}
           </p>
-          <p className="truncate font-semibold text-neutral-900">{cita.patient?.name || "Paciente"}</p>
+          {cita.patientId ? (
+            <Link
+              href={`/panel/profesional/pacientes/${cita.patientId}`}
+              className="block truncate font-semibold text-neutral-900 underline decoration-neutral-300 underline-offset-2"
+            >
+              {cita.patient?.name || "Paciente"}
+            </Link>
+          ) : (
+            <p className="truncate font-semibold text-neutral-900">{cita.patient?.name || "Paciente"}</p>
+          )}
           {cita.service?.title ? <p className="text-sm text-neutral-600">{cita.service.title}</p> : null}
           {dondeYComo ? <p className="mt-1 text-xs text-neutral-500">{dondeYComo}</p> : null}
           {lugar.direccion ? <p className="text-xs text-neutral-500">{lugar.direccion}</p> : null}

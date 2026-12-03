@@ -7,8 +7,9 @@ import { getSession } from "@/lib/auth";
 import { wherePacientesDelProfesional } from "@/lib/casos";
 import { esPalig } from "@/lib/palig-policy";
 import { etapaDelFormulario } from "@/lib/palig-plantillas";
-import { PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
+import { facturasSinFormularioPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
 import { Documents } from "@/components/palig/PaligPilot";
+import PagosSinFormulario from "@/components/palig/PagosSinFormulario";
 import { Card, EmptyState, Pill, SectionHeader } from "@/components/mi/ui";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,8 @@ export default async function ProSegurosPage() {
     select: { ...PALIG_CLAIM_SELECT, patient: { select: { name: true } } },
   });
 
+  const sinFormulario = await facturasSinFormularioPalig(prisma, professionalId);
+
   const pacientes = (
     await prisma.user.findMany({
       where: wherePacientesDelProfesional(professionalId),
@@ -60,6 +63,13 @@ export default async function ProSegurosPage() {
           Cómo funciona
         </Link>
       </p>
+      <div className="mb-6">
+        <PagosSinFormulario
+          facturas={sinFormulario}
+          endpoint="/api/pro/seguros/formularios"
+          faltaPlantilla="Falta la plantilla: complete su parte en la ficha del paciente."
+        />
+      </div>
       {porEnviar.length > 0 ? (
         <section className="mb-6 space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Por firmar y enviar</h2>

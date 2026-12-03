@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -127,7 +128,9 @@ function Fila({ paciente, profesionales }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 py-3">
       <div className="min-w-[14rem]">
-        <p className="font-semibold text-slate-900">{paciente.name}</p>
+        <Link href={`/panel/admin/pacientes/${paciente.id}`} className="font-semibold text-brand-800 hover:underline">
+          {paciente.name}
+        </Link>
         <p className="text-sm text-slate-500">
           {paciente.email}
           {paciente.phone ? ` · ${paciente.phone}` : ""}

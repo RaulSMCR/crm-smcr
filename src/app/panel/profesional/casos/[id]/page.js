@@ -53,6 +53,12 @@ export default async function CasoPage({ params }) {
           })}
           {caso.pacienteCedula ? ` · ${caso.pacienteCedula}` : ""}
         </p>
+        <Link
+          href={`/panel/profesional/pacientes/${caso.patientId}`}
+          className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline"
+        >
+          Ver ficha del paciente →
+        </Link>
       </div>
 
       {enVisado ? (

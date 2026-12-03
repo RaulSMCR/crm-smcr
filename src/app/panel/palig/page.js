@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePaligOperator } from "@/lib/palig-auth";
 import { esPalig, fechaCostaRica, PALIG_PROFESSIONAL_SLUG } from "@/lib/palig-policy";
-import { montosHabitualesPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
+import { facturasSinFormularioPalig, montosHabitualesPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
 import PaligPilot from "@/components/palig/PaligPilot";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +15,9 @@ export default async function PaligPage() {
   const today = fechaCostaRica(now);
   const professional = { slug: PALIG_PROFESSIONAL_SLUG };
   const profile = await prisma.professionalProfile.findUnique({ where: professional, select: { id: true } });
-  let appointments, patients, claims, invoices;
+  let appointments, patients, claims, sinFormulario;
   try {
-    [appointments, patients, claims, invoices] = await Promise.all([
+    [appointments, patients, claims, sinFormulario] = await Promise.all([
       // Sesiones que el pago puede dejar pagadas (opcional): ya ocurridas, sin
       // pago ni trámite, de los últimos 90 días.
       prisma.appointment.findMany({
@@ -40,16 +40,7 @@ export default async function PaligPage() {
         select: { ...PALIG_CLAIM_SELECT, patient: { select: { name: true } } },
         orderBy: { createdAt: "desc" }, take: 30,
       }),
-      // Pagos por SINPE ya facturados sin formulario (p. ej. desde pagos
-      // manuales): se les genera el formulario sin emitir otra factura.
-      prisma.invoice.findMany({
-        where: {
-          professional, invoiceType: "CUSTOMER_INVOICE", status: "PAID", cuentaDeposito: "SINPE_MOVIL",
-          insuranceClaim: null, paymentDate: { gte: new Date(now.getTime() - 60 * 24 * 3600_000) },
-        },
-        select: { id: true, invoiceNumber: true, total: true, paymentDate: true, contactId: true },
-        orderBy: { paymentDate: "desc" },
-      }),
+      facturasSinFormularioPalig(prisma, profile?.id, { ahora: now }),
     ]);
   } catch (error) {
     if (!["P2021", "P2022"].includes(error?.code)) throw error;
@@ -70,10 +61,7 @@ export default async function PaligPage() {
         templateEscaneada: String(p.insuranceTemplateUrl || "").includes("/palig-escaneada-"),
         montoHabitual: habituales.get(p.id) ?? null,
       }))}
-      invoices={invoices.map((i) => ({
-        id: i.id, patientId: i.contactId, amount: Number(i.total),
-        label: `Factura ${i.invoiceNumber} · ₡${Number(i.total).toLocaleString("es-CR")} · pagada el ${i.paymentDate.toLocaleDateString("es-CR", { timeZone: "America/Costa_Rica" })}`,
-      }))}
+      sinFormulario={sinFormulario}
       recent={claims.map((c) => ({ ...resumenPalig(c), date: c.invoice.invoiceDate.toISOString(), patientName: c.patient.name }))}
     />
   </div>;

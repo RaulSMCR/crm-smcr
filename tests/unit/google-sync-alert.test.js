@@ -93,6 +93,14 @@ describe("aviso de cita sin Google", () => {
     expect(send.mock.calls[0][0].subject).toMatch(/^⚠ No está en Google Calendar/);
   });
 
+  it("el evento no lleva el correo del paciente en la descripción, pero lo invita", async () => {
+    insert.mockResolvedValue({ data: { id: "evt" } });
+    await syncGoogleCalendarEvent(cita);
+    const { requestBody } = insert.mock.calls[0][0];
+    expect(requestBody.description).not.toContain("p@example.invalid");
+    expect(requestBody.attendees.map((a) => a.email)).toContain("p@example.invalid");
+  });
+
   it("no avisa por una cita cancelada", async () => {
     await syncGoogleCalendarEvent({ ...cita, status: "CANCELLED_BY_USER" });
     expect(send).not.toHaveBeenCalled();

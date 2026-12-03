@@ -47,6 +47,7 @@ export default async function ProSemanaPage({ searchParams }) {
       locationNotes: true,
       meetLink: true,
       acuerdoId: true,
+      patientId: true,
       patient: { select: { name: true, phone: true } },
       service: { select: { title: true } },
     },

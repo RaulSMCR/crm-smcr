@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { leerComprobanteSinpe, sugerirPaciente } from "@/lib/comprobante-sinpe";
 import { avisoDeMontoPalig } from "@/lib/palig-policy";
 import { Documents } from "@/components/palig/PaligPilot";
+import PagosSinFormulario from "@/components/palig/PagosSinFormulario";
 
 const TESSERACT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js";
 const TESSERACT_SRI = "sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM";
@@ -65,7 +66,7 @@ async function prepararArchivo(file) {
   return new File([blob], "comprobante.jpg", { type: "image/jpeg" });
 }
 
-export default function CobroMovil({ patients, pendientes = [], today }) {
+export default function CobroMovil({ patients, pendientes = [], sinFormulario = [], today }) {
   const router = useRouter();
   const [patientId, setPatientId] = useState("");
   const [archivo, setArchivo] = useState(null);
@@ -260,6 +261,8 @@ export default function CobroMovil({ patients, pendientes = [], today }) {
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </form>}
+
+    <PagosSinFormulario facturas={sinFormulario} endpoint="/api/palig" faltaPlantilla="Falta la plantilla: guárdela en el piloto completo." />
 
     {listaPendientes.length > 0 && <section className="space-y-3">
       <h2 className="text-lg font-bold text-[#1E4F52]">Firmar y enviar</h2>

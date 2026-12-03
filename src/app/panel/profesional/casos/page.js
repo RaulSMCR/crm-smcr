@@ -71,7 +71,12 @@ export default async function CasosPage() {
                     >
                       {caso.pacienteNombre}
                     </Link>
-                    <p className="text-sm text-slate-500">Desde el {fecha(caso.abiertoAt)}</p>
+                    <p className="text-sm text-slate-500">
+                      Desde el {fecha(caso.abiertoAt)} ·{" "}
+                      <Link href={`/panel/profesional/pacientes/${caso.patientId}`} className="text-brand-700 hover:underline">
+                        Ficha
+                      </Link>
+                    </p>
                   </div>
                   <span
                     className={`rounded-full border px-3 py-1 text-xs font-semibold ${etiqueta.clase}`}
@@ -104,7 +109,10 @@ export default async function CasosPage() {
                     {caso.pacienteNombre}
                   </Link>
                   <p className="text-sm text-slate-500">
-                    {TIPOS_CIERRE[caso.tipoCierre]?.label || "Cerrado"} · {fecha(caso.cerradoAt)}
+                    {TIPOS_CIERRE[caso.tipoCierre]?.label || "Cerrado"} · {fecha(caso.cerradoAt)} ·{" "}
+                    <Link href={`/panel/profesional/pacientes/${caso.patientId}`} className="text-brand-700 hover:underline">
+                      Ficha
+                    </Link>
                   </p>
                 </div>
                 <span

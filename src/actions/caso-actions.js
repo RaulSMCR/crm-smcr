@@ -36,6 +36,7 @@ export async function listarMisCasos() {
       orderBy: [{ estado: "asc" }, { abiertoAt: "desc" }],
       select: {
         id: true,
+        patientId: true,
         pacienteNombre: true,
         estado: true,
         resultado: true,

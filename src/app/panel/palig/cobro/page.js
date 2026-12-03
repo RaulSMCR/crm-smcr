@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePaligOperator } from "@/lib/palig-auth";
 import { esPalig, fechaCostaRica, PALIG_PROFESSIONAL_SLUG } from "@/lib/palig-policy";
-import { montosHabitualesPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
+import { facturasSinFormularioPalig, montosHabitualesPalig, PALIG_CLAIM_SELECT, resumenPalig } from "@/lib/palig-service";
 import CobroMovil from "@/components/palig/CobroMovil";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +42,7 @@ export default async function CobroPage() {
     orderBy: { createdAt: "desc" }, take: 20,
   });
   const habituales = await montosHabitualesPalig(prisma, profile?.id, patients.map((p) => p.id));
+  const sinFormulario = await facturasSinFormularioPalig(prisma, profile?.id);
   return <>
     {/* Sin el header y el footer del sitio, como la PWA de /mi. */}
     <style dangerouslySetInnerHTML={{ __html: "body > header,body > footer{display:none!important}" }} />
@@ -55,6 +56,7 @@ export default async function CobroPage() {
           id: p.id, name: p.name, montoHabitual: habituales.get(p.id) ?? null,
           templateReady: Boolean(p.insuranceTemplateUrl && profile && p.insuranceTemplateProId === profile.id),
         }))}
+      sinFormulario={sinFormulario}
       pendientes={pendientes.map((c) => ({ ...resumenPalig(c), date: c.invoice.invoiceDate.toISOString(), patientId: c.patientId, patientName: c.patient.name }))}
     />
   </>;

@@ -94,53 +94,67 @@ export async function montosHabitualesPalig(db, professionalId, patientIds) {
   return new Map([...porPaciente].map(([id, montos]) => [id, montoHabitual(montos)]).filter(([, m]) => m));
 }
 
-/**
- * Formulario PALIG para un pago que YA se facturó (por ejemplo, desde pagos
- * manuales antes de tener la plantilla). No emite otra factura: crea el trámite
- * sobre la existente y la «fecha de atención» es la fecha de pago de esa factura.
- */
-export async function generarFormularioDeFacturaPalig(db, { patientId, invoiceId, proof }) {
-  if (typeof invoiceId !== "string" || !invoiceId.trim() || invoiceId.length > 100) throw new PaligError("Seleccione la factura.");
-  const professional = await db.professionalProfile.findUnique({ where: { slug: PALIG_PROFESSIONAL_SLUG }, select: { id: true } });
-  const patient = await db.user.findUnique({
-    where: { id: String(patientId || "") },
-    select: { id: true, name: true, isActive: true, insuranceName: true, insuranceTemplateUrl: true, insuranceTemplateProId: true },
-  });
-  if (!professional || !patient?.isActive) throw new PaligError("Paciente no disponible para el piloto.", 404);
+// Una nota de crédito que no se canceló anula la factura (la 0221 → 0100).
+const SIN_NOTA_DE_CREDITO = { none: { status: { not: "CANCELLED" } } };
 
+/**
+ * Pagos ya facturados de pacientes PALIG que no tienen formulario: los que se
+ * registraron desde pagos manuales, o por ONVO antes de que el paciente tuviera
+ * plantilla (el aviso de ONVO solo arma el formulario si ya la había). Incluye a
+ * los que todavía no tienen plantilla, marcados, para que no parezca que faltan.
+ */
+export async function facturasSinFormularioPalig(db, professionalId, { ahora = new Date() } = {}) {
+  if (!professionalId) return [];
+  const facturas = await db.invoice.findMany({
+    where: {
+      professionalId, invoiceType: "CUSTOMER_INVOICE", status: "PAID", insuranceClaim: null,
+      paymentDate: { gte: new Date(ahora.getTime() - 60 * 24 * 3600_000) },
+      creditNotes: SIN_NOTA_DE_CREDITO,
+      contact: { isActive: true, insuranceName: { not: null } },
+    },
+    select: { id: true, invoiceNumber: true, total: true, paymentDate: true, contact: { select: { id: true, name: true, insuranceName: true, insuranceTemplateUrl: true, insuranceTemplateProId: true } } },
+    orderBy: { paymentDate: "desc" },
+    take: 30,
+  });
+  return facturas.filter((f) => esPalig(f.contact.insuranceName)).map((f) => ({
+    id: f.id, invoiceNumber: f.invoiceNumber, total: Number(f.total), paymentDate: f.paymentDate.toISOString(),
+    patientId: f.contact.id, patientName: f.contact.name,
+    templateReady: Boolean(f.contact.insuranceTemplateUrl && f.contact.insuranceTemplateProId === professionalId),
+  }));
+}
+
+/**
+ * Formulario PALIG para un pago que YA se facturó. No emite otra factura ni
+ * pide comprobante: el pago quedó registrado al facturarlo y el comprobante no
+ * viaja al paciente. Lo arma igual que el aviso de ONVO (generarTramiteDePago),
+ * con la fecha de pago de la factura como «fecha de atención».
+ *
+ * Solo sobre facturas del propio profesional: quien llama pasa el suyo.
+ */
+export async function generarFormularioDeFactura(db, { professionalId, invoiceId }) {
+  if (typeof invoiceId !== "string" || !invoiceId.trim() || invoiceId.length > 100) throw new PaligError("Seleccione la factura.");
   const invoice = await db.invoice.findUnique({ where: { id: invoiceId }, select: {
-    id: true, contactId: true, professionalId: true, invoiceType: true, status: true, paymentDate: true, total: true, appointmentId: true,
+    id: true, professionalId: true, invoiceType: true, status: true, paymentDate: true, appointmentId: true,
     insuranceClaim: { select: { id: true } },
+    creditNotes: { where: { status: { not: "CANCELLED" } }, select: { id: true } },
+    contact: { select: { id: true, isActive: true, insuranceName: true, insuranceTemplateUrl: true, insuranceTemplateProId: true } },
   } });
-  if (!invoice || invoice.contactId !== patient.id || invoice.professionalId !== professional.id || invoice.invoiceType !== "CUSTOMER_INVOICE") {
-    throw new PaligError("Esa factura no es de este paciente.", 409);
+  if (!professionalId || !invoice || invoice.professionalId !== professionalId || invoice.invoiceType !== "CUSTOMER_INVOICE") {
+    throw new PaligError("Factura no encontrada.", 404);
   }
   if (invoice.status !== "PAID" || !invoice.paymentDate) throw new PaligError("La factura no tiene un pago registrado.", 409);
+  if (invoice.creditNotes.length) throw new PaligError("Esa factura está anulada con una nota de crédito: el formulario va con la factura que la reemplazó.", 409);
   if (invoice.insuranceClaim) throw new PaligError("Esa factura ya tiene su formulario. Búsquelo en «Firmar y enviar».", 409);
-
-  const valid = validarPagoPalig({ patient, professionalId: professional.id, monto: Number(invoice.total), confirmado: true });
-  if (!valid.ok) throw new PaligError(valid.message, valid.status);
-
-  // La sesión de la factura se vincula solo si ningún otro trámite la tiene.
-  const sesionLibre = invoice.appointmentId
-    && !(await db.insuranceClaim.findUnique({ where: { appointmentId: invoice.appointmentId }, select: { id: true } }));
-
-  const docs = await prepararDocumentos(patient, proof, invoice.paymentDate);
-  try {
-    await db.insuranceClaim.create({ data: {
-      id: docs.claimId, patientId: patient.id, professionalId: professional.id, invoiceId: invoice.id,
-      appointmentId: sesionLibre ? invoice.appointmentId : null, paymentDate: invoice.paymentDate, status: "PENDING_SIGNED_FORM",
-      templateSnapshotUrl: docs.templateSnapshotUrl, generatedFormUrl: docs.generatedFormUrl, paymentProofUrl: docs.paymentProofUrl,
-    } });
-  } catch (error) {
-    // invoiceId es único: un doble envío choca acá y se devuelve el que ganó.
-    if (error?.code === "P2002") {
-      const existente = await db.insuranceClaim.findUnique({ where: { invoiceId: invoice.id }, select: PALIG_CLAIM_SELECT });
-      if (existente) return existente;
-    }
-    throw error;
+  const patient = invoice.contact;
+  if (!patient?.isActive || !esPalig(patient.insuranceName)) throw new PaligError("El paciente no tiene PALIG registrado en su perfil.", 409);
+  if (!patient.insuranceTemplateUrl || patient.insuranceTemplateProId !== professionalId) {
+    throw new PaligError("Falta la plantilla PALIG del paciente: complétela primero.", 409);
   }
-  return db.insuranceClaim.findUnique({ where: { id: docs.claimId }, select: PALIG_CLAIM_SELECT });
+  const tramite = await generarTramiteDePago(db, {
+    patientId: patient.id, professionalId, invoiceId: invoice.id, appointmentId: invoice.appointmentId, paymentDate: invoice.paymentDate,
+  });
+  if (!tramite) throw new PaligError("Falta la plantilla PALIG del paciente: complétela primero.", 409);
+  return tramite.claim;
 }
 
 /**

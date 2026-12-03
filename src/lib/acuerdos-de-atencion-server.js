@@ -64,7 +64,7 @@ function eventoRecurrente(acuerdo) {
     description: [
       "Acuerdo de atención (sesiones recurrentes)",
       `Paciente: ${acuerdo.patient?.name || "N/D"}`,
-      acuerdo.patient?.email ? `Email paciente: ${acuerdo.patient.email}` : null,
+      // Sin el correo del paciente: el profesional no recibe sus datos de contacto.
       `Profesional: ${acuerdo.professional?.user?.name || "N/D"}`,
     ].filter(Boolean).join("\n"),
     start: { dateTime: toGoogleDateTime(inicio, TZ), timeZone: TZ },

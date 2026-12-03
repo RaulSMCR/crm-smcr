@@ -23,7 +23,7 @@ const STATUS_LABELS = {
   CANCELLED_BY_PRO: "Cancelada por profesional",
 };
 
-function getStatusLabel(status) {
+export function getStatusLabel(status) {
   return STATUS_LABELS[status] || status;
 }
 
@@ -470,7 +470,9 @@ function buildGoogleEvent(appointment) {
   const description = [
     `Estado CRM: ${getStatusLabel(appointment.status)}`,
     `Paciente: ${appointment.patient?.name || "N/D"}`,
-    appointment.patient?.email ? `Email paciente: ${appointment.patient.email}` : null,
+    // Sin el correo del paciente: el evento vive en el calendario del
+    // profesional, y el profesional no debe tener los datos de contacto
+    // (Raúl, 2026-12-03). El paciente sigue de invitado para recibir el Meet.
     `Profesional: ${appointment.professional?.user?.name || "N/D"}`,
   ]
     .filter(Boolean)
