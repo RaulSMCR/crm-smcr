@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession, professionalProfileWhere } from "@/lib/auth";
 import GoogleConnectButton from "@/components/admin/GoogleConnectButton";
 import GoogleCalendarPicker from "@/components/admin/GoogleCalendarPicker";
+import AvisoCitasSinGoogle from "@/components/AvisoCitasSinGoogle";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,8 @@ export default async function IntegracionesPage({ searchParams }) {
             : `Error al conectar: ${decodeURIComponent(errorParam)}`}
         </div>
       )}
+
+      <AvisoCitasSinGoogle professionalId={profile.id} conBoton={false} />
 
       {/* Card de Google Calendar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">

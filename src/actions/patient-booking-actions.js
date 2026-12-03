@@ -561,7 +561,9 @@ export async function confirmCurrentAppointmentByPatient(appointmentId) {
 
     await sendAppointmentNotifications(
       confirmed,
-      "El paciente confirmó la cita."
+      "El paciente confirmó la cita.",
+      null,
+      { titulo: "Cita confirmada" }
     );
 
     revalidatePath("/panel/paciente");

@@ -10,6 +10,7 @@ import { formatDayLong, formatDayTab, formatSlotTime } from "@/lib/appointment-s
 import { repartirAgendaDeHoy, ventanaDeHoy } from "@/lib/pro/agenda-hoy";
 import { contextoParaAgendar } from "@/lib/pro/contexto-para-agendar";
 import CitaDelDia from "@/components/pro/CitaDelDia";
+import AvisoCitasSinGoogle from "@/components/AvisoCitasSinGoogle";
 import ProximaSesion from "@/components/pro/ProximaSesion";
 import { EmptyState, SectionHeader } from "@/components/mi/ui";
 
@@ -106,6 +107,8 @@ export default async function ProHoyPage({ searchParams }) {
   return (
     <>
       <SectionHeader title="Hoy" subtitle={formatDayLong(ahora)} />
+
+      <AvisoCitasSinGoogle professionalId={professionalId} />
 
       {anterior ? <ProximaSesion bookingContext={bookingContext} previousAppointment={anterior} /> : null}
 

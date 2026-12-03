@@ -6,6 +6,7 @@ import { SITE_URL } from "@/lib/site-url";
 import { detalleLugarCita } from "@/lib/lugar-cita";
 import { enlaceMeetPorWhatsApp } from "@/lib/whatsapp";
 import { agruparParaGoogle, esInstanciaDeSerie, idDeInstancia, reglaDeSerie, textoDeFrecuencia } from "@/lib/serie-de-citas";
+import { alertarCitaSinGoogle, fechaCortaCR } from "@/lib/google-sync-alert";
 
 const TZ = process.env.APP_TIMEZONE || DEFAULT_TZ;
 const FROM_EMAIL = process.env.EMAIL_FROM || process.env.NOTIFICATIONS_FROM_EMAIL || "Salud Mental Costa Rica <onboarding@resend.dev>";
@@ -24,6 +25,21 @@ const STATUS_LABELS = {
 
 function getStatusLabel(status) {
   return STATUS_LABELS[status] || status;
+}
+
+/**
+ * Asunto del correo al profesional: qué pasó, con quién y cuándo.
+ *
+ * Decía solo «Cita agendada» o «Actualización de agenda». En la bandeja todos
+ * los avisos se veían iguales, y una primera sesión de un paciente nuevo pasó
+ * desapercibida (2026-11-29). El nombre y la fecha van en el asunto para que
+ * se entienda sin abrir el correo.
+ */
+export function asuntoProfesional(titulo, appointment, { desde = false } = {}) {
+  const paciente = appointment?.patient?.name;
+  const cuando = appointment?.date ? fechaCortaCR(appointment.date) : "";
+  const detalle = [paciente, cuando ? `${desde ? "desde " : ""}${cuando}` : null].filter(Boolean).join(" — ");
+  return detalle ? `${titulo}: ${detalle}` : titulo;
 }
 
 /**
@@ -210,7 +226,7 @@ export async function sendAppointmentNotifications(
       resend.emails.send({
         from: FROM_EMAIL,
         to: proEmail,
-        subject: tituloProfesional,
+        subject: asuntoProfesional(tituloProfesional, appointment),
         html: buildNotificationHtml({
           recipientName: appointment.professional?.user?.name, appointment, reason, titulo: tituloProfesional,
           enlaceVirtual, nota: notaProfesional,
@@ -288,7 +304,7 @@ export async function sendSeriesNotifications(citas, reason, { titulo = null } =
     deliveries.push(resend.emails.send({
       from: FROM_EMAIL,
       to: primera.professional.user.email,
-      subject: regla ? `${tituloProfesional} (recurrente)` : tituloProfesional,
+      subject: asuntoProfesional(regla ? `${tituloProfesional} (recurrente)` : tituloProfesional, primera, { desde: true }),
       html: buildNotificationHtml({ recipientName: primera.professional.user.name, appointment: primera, reason, titulo: tituloProfesional })
         + bloqueSerie,
     }));
@@ -620,6 +636,11 @@ export async function syncGoogleCalendarEvent(appointment) {
       message: error?.message,
       detail: error?.response?.data,
     });
+    // Solo si la cita sigue vigente y quedó sin evento: un patch que falla
+    // sobre una cita que ya está en Google no deja al profesional sin nada.
+    if (!CANCELLED_STATUSES.has(appointment.status) && !appointment.gcalEventId) {
+      await alertarCitaSinGoogle(appointment, error);
+    }
   }
 }
 
@@ -672,6 +693,7 @@ export async function publicarSerieEnGoogle(citas, regla) {
       message: error?.message,
       detail: error?.response?.data,
     });
+    await alertarCitaSinGoogle(primera, error, { sesiones: citas.length });
   }
 }
 

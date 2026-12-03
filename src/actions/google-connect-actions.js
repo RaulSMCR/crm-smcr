@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getOAuth2Client } from "@/lib/google-oauth";
 import { getCalendarClient } from "@/lib/google";
 import { sincronizarCitasConGoogle } from "@/lib/appointments";
+import { filtroCitasSinGoogle } from "@/lib/google-sync-alert";
 import { revalidatePath } from "next/cache";
 import { requireProfessionalProfileId } from "@/lib/auth-guards";
 
@@ -43,13 +44,9 @@ export async function desconectarGoogle() {
  */
 async function publicarCitasSinEvento(professionalId) {
   const citas = await prisma.appointment.findMany({
-    where: {
-      professionalId: String(professionalId),
-      gcalEventId: null,
-      acuerdoId: null,
-      status: { in: ["PENDING", "CONFIRMED"] },
-      date: { gte: new Date() },
-    },
+    // El mismo filtro con que el panel cuenta las citas sin evento: lo que el
+    // aviso promete que se arregla al reconectar es exactamente esto.
+    where: filtroCitasSinGoogle(professionalId),
     include: {
       patient: { select: { id: true, name: true, email: true, phone: true } },
       professional: { select: { id: true, googleRefreshToken: true, user: { select: { name: true, email: true } } } },

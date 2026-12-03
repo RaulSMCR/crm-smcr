@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSession, professionalProfileWhere } from "@/lib/auth";
+import AvisoCitasSinGoogle from "@/components/AvisoCitasSinGoogle";
 
 export const dynamic = "force-dynamic";
 
@@ -134,6 +135,8 @@ export default async function ProfesionalDashboardPage() {
           Bienvenida, <span className="font-medium text-slate-700">{profile.user?.name || "Profesional"}</span>. Seguimos avanzando en el cuidado de los pacientes.
         </p>
       </div>
+
+      <AvisoCitasSinGoogle professionalId={profile.id} />
 
       {datosFaltantes.length > 0 ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
