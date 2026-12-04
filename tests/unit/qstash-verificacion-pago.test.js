@@ -43,10 +43,35 @@ describe("programarVerificacionDePago", () => {
     expect(await programar("unm_1")).toMatchObject({ programado: false, motivo: "SIN_CONFIGURAR" });
   });
 
+  it("publica en us-east-1 aunque QSTASH_URL apunte al propio sitio", async () => {
+    vi.stubEnv("QSTASH_URL", "https://site.example.invalid");
+    const programar = await cargar();
+    await programar("unm_1");
+    const { Client } = await import("@upstash/qstash");
+    expect(Client).toHaveBeenLastCalledWith({ token: "test-only-token", baseUrl: "https://qstash-us-east-1.upstash.io" });
+  });
+
   it("si QStash falla no lanza ni vuelca el error", async () => {
     publishJSON.mockRejectedValue(new Error("https://qstash.example.invalid?token=secreto"));
     const programar = await cargar();
     expect(await programar("unm_1")).toEqual({ programado: false, motivo: "ERROR" });
     expect(JSON.stringify(console.error.mock.calls)).not.toContain("secreto");
+  });
+});
+
+describe("qstashBaseUrl", () => {
+  const base = async () => (await import("@/lib/qstash")).qstashBaseUrl();
+
+  it.each([
+    [undefined, "https://qstash-us-east-1.upstash.io"],
+    ["", "https://qstash-us-east-1.upstash.io"],
+    ["https://crm-smcr.vercel.app", "https://qstash-us-east-1.upstash.io"],
+    ["https://qstash.upstash.io", "https://qstash-us-east-1.upstash.io"],
+    ["https://qstash-us-east-1.upstash.io/", "https://qstash-us-east-1.upstash.io"],
+    ["https://qstash-eu-central-1.upstash.io", "https://qstash-eu-central-1.upstash.io"],
+  ])("QSTASH_URL=%s → %s", async (entorno, esperado) => {
+    if (entorno !== undefined) vi.stubEnv("QSTASH_URL", entorno);
+    else vi.stubEnv("QSTASH_URL", undefined);
+    expect(await base()).toBe(esperado);
   });
 });

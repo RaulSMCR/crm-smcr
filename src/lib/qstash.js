@@ -8,6 +8,32 @@ import { SITE_URL } from "@/lib/site-url";
 const APP_URL = process.env.APP_URL || SITE_URL;
 
 /**
+ * La cuenta de QStash vive en us-east-1. Sin `baseUrl` el SDK toma
+ * `QSTASH_URL` del entorno o, si falta, `qstash.upstash.io` (eu-central-1), que
+ * responde «user not found in this region». En Vercel `QSTASH_URL` apuntaba al
+ * propio sitio: nada de lo que publicaba la app —recordatorios, reenganche,
+ * verificación de pagos, despertar de la cola— llegó nunca a QStash. Solo se
+ * acepta del entorno una URL de upstash.io.
+ */
+const QSTASH_US_EAST_1 = "https://qstash-us-east-1.upstash.io";
+
+export function qstashBaseUrl() {
+  const desdeEntorno = process.env.QSTASH_URL;
+  try {
+    const host = new URL(desdeEntorno).hostname;
+    if (host !== "qstash.upstash.io" && host.endsWith(".upstash.io")) return desdeEntorno.replace(/\/+$/, "");
+  } catch {
+    // Vacía o inválida: se usa la región de la cuenta.
+  }
+  return QSTASH_US_EAST_1;
+}
+
+const clienteQstash = () => new Client({ token: process.env.QSTASH_TOKEN, baseUrl: qstashBaseUrl() });
+
+/** Solo el código de estado: el mensaje puede traer la URL firmada o el token. */
+const codigoDeError = (err) => err?.status ?? err?.name ?? "desconocido";
+
+/**
  * Programa un recordatorio de cita vía QStash.
  * @param {object} opts
  * @param {string} opts.appointmentId - ID de la cita
@@ -29,7 +55,7 @@ export async function scheduleReminder({ appointmentId, type, sendAt, appointmen
 
   try {
     console.log(`[QStash] Scheduling ${type} for ${appointmentId} delay: ${delaySec}s URL: ${APP_URL}/api/reminders/send`);
-    const qstash = new Client({ token: process.env.QSTASH_TOKEN });
+    const qstash = clienteQstash();
     const result = await qstash.publishJSON({
       url: `${APP_URL}/api/reminders/send`,
       delay: delaySec,
@@ -64,7 +90,7 @@ export async function scheduleReengagement({ patientId, appointmentId, intento, 
   if (delaySec <= 0) return;
 
   try {
-    const qstash = new Client({ token: process.env.QSTASH_TOKEN });
+    const qstash = clienteQstash();
     await qstash.publishJSON({
       url: `${APP_URL}/api/reenganche/send`,
       delay: delaySec,
@@ -100,7 +126,7 @@ export async function programarVerificacionDePago(unmatchedId) {
   if (!process.env.QSTASH_TOKEN || !APP_URL) return { programado: false, motivo: "SIN_CONFIGURAR" };
 
   try {
-    const qstash = new Client({ token: process.env.QSTASH_TOKEN });
+    const qstash = clienteQstash();
     await qstash.publishJSON({
       url: `${APP_URL}/api/payment/unmatched-check`,
       delay: ESPERA_VERIFICACION_PAGO_SEG,
@@ -108,9 +134,9 @@ export async function programarVerificacionDePago(unmatchedId) {
       body: { unmatchedId },
     });
     return { programado: true };
-  } catch {
+  } catch (err) {
     // Sin el error: puede traer la URL firmada o el token en el mensaje.
-    console.error("[QStash] PAYMENT_CHECK_SCHEDULE_FAILED");
+    console.error(`[QStash] PAYMENT_CHECK_SCHEDULE_FAILED (${codigoDeError(err)})`);
     return { programado: false, motivo: "ERROR" };
   }
 }
@@ -155,7 +181,7 @@ export async function despertarColaDeEnvios(cuando = Date.now()) {
   const minuto = Math.ceil(objetivo / 60_000);
 
   try {
-    const qstash = new Client({ token: process.env.QSTASH_TOKEN });
+    const qstash = clienteQstash();
     await qstash.publishJSON({
       url: `${APP_URL}/api/payments/deliveries/run`,
       notBefore: minuto * 60,
@@ -163,9 +189,9 @@ export async function despertarColaDeEnvios(cuando = Date.now()) {
       body: {},
     });
     return { programado: true, para: new Date(minuto * 60_000) };
-  } catch {
+  } catch (err) {
     // Sin el error: puede traer la URL firmada o el token en el mensaje.
-    console.error("[QStash] DELIVERY_WAKEUP_FAILED");
+    console.error(`[QStash] DELIVERY_WAKEUP_FAILED (${codigoDeError(err)})`);
     return { programado: false, motivo: "ERROR" };
   }
 }
