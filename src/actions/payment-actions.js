@@ -115,6 +115,8 @@ export async function cobrarCita(appointmentId, { nota = null } = {}) {
 /**
  * Envia automaticamente el enlace de pago ONVO cuando una cita se marca como
  * COMPLETED. Es idempotente: si hay una transaccion activa, la reenvia.
+ * Devuelve `{ estado }` (PAGADA, ENLACE_ENVIADO, FUERA_DE_ONVO, NADA_POR_COBRAR,
+ * FALLO) para que la pantalla diga qué pasó; null solo sin permiso.
  */
 export async function sendPaymentLinkOnCompletion(appointmentId) {
   try {
@@ -153,7 +155,7 @@ export async function sendPaymentLinkOnCompletion(appointmentId) {
 
     if (appointment.paymentStatus === "PAID") {
       console.log(`[payment] sendPaymentLinkOnCompletion: cita ${id} ya esta PAID.`);
-      return null;
+      return { estado: "PAGADA" };
     }
 
     const txType = tipoDeCobroPendiente(appointment);
@@ -161,7 +163,8 @@ export async function sendPaymentLinkOnCompletion(appointmentId) {
 
     // Un acuerdo que se cobra fuera de ONVO no lleva enlace a propósito: el pago
     // se registra a mano. No es un cobro que se perdió y no amerita la alerta.
-    if (paymentRequest.code === "COBRO_FUERA_DE_ONVO" || paymentRequest.code === "NADA_POR_COBRAR") return null;
+    if (paymentRequest.code === "COBRO_FUERA_DE_ONVO") return { estado: "FUERA_DE_ONVO" };
+    if (paymentRequest.code === "NADA_POR_COBRAR") return { estado: "NADA_POR_COBRAR" };
 
     if (!paymentRequest.success) {
       console.error(
@@ -171,7 +174,7 @@ export async function sendPaymentLinkOnCompletion(appointmentId) {
       // estado, pero sin enlace para pagar el saldo. Sin este correo el fallo
       // solo queda en los logs y la plata no se cobra nunca.
       await alertarCobroNoGenerado(appointment, paymentRequest);
-      return null;
+      return { estado: "FALLO" };
     }
 
     revalidatePath("/panel/paciente");
@@ -180,13 +183,14 @@ export async function sendPaymentLinkOnCompletion(appointmentId) {
 
     console.log(`[payment] sendPaymentLinkOnCompletion: ${paymentRequestMessage(paymentRequest)} cita ${id}.`);
     return {
+      estado: "ENLACE_ENVIADO",
       paymentUrl: paymentRequest.paymentUrl,
       amount: paymentRequest.amount,
       type: paymentRequest.type,
     };
   } catch (error) {
     console.error("[payment] sendPaymentLinkOnCompletion error:", error);
-    return null;
+    return { estado: "FALLO" };
   }
 }
 

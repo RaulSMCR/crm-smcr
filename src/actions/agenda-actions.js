@@ -9,6 +9,7 @@ import {
   syncGoogleCalendarEvent,
 } from "@/lib/appointments";
 import { sendPaymentLinkOnCompletion } from "@/actions/payment-actions";
+import { resumenDeCierre } from "@/lib/cierre-de-sesion";
 import { notificarCitas as notifyAppointments } from "@/lib/notificar-citas";
 import { appointmentIntervalMin, buildSlots } from "@/lib/appointment-slots";
 import { listBlocksInWindow, blocksToIntervals } from "@/lib/schedule-blocks";
@@ -708,14 +709,34 @@ export async function updateAppointmentStatus(appointmentId, newStatus) {
       }
     }
 
-    await Promise.allSettled([
+    const [, , cobro] = await Promise.allSettled([
       syncGoogleCalendarEvent(updatedAppointment),
       sendAppointmentNotifications(updatedAppointment, `La cita cambió de estado a ${status}.`),
       status === "COMPLETED" ? sendPaymentLinkOnCompletion(id) : Promise.resolve(),
     ]);
 
     revalidateAgendaPaths();
-    return { success: true };
+    if (status !== "COMPLETED") return { success: true };
+
+    // Al completar se dice qué pasó con el cobro y con la factura, para que la
+    // pantalla no se quede en un «completada» que no aclara nada.
+    const despues = await prisma.appointment.findUnique({
+      where: { id },
+      select: {
+        paymentStatus: true,
+        invoices: {
+          where: { invoiceType: "CUSTOMER_INVOICE" },
+          orderBy: { invoiceDate: "asc" },
+          select: { invoiceNumber: true, feStatus: true },
+        },
+      },
+    });
+    const cierre = resumenDeCierre({
+      envio: cobro.status === "fulfilled" ? cobro.value : { estado: "FALLO" },
+      paymentStatus: despues?.paymentStatus,
+      facturas: despues?.invoices || [],
+    });
+    return { success: true, cierre };
   } catch (error) {
     console.error("updateAppointmentStatus error:", error);
     return { success: false, error: "Error interno al actualizar cita." };

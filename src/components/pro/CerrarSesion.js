@@ -35,7 +35,9 @@ export default function CerrarSesion({ citaId, paciente }) {
         return;
       }
       if (estado === "COMPLETED") {
-        avisar("Sesión completada.", "success");
+        // Dice qué pasó con el cobro y la factura, no solo «completada».
+        const cierre = resultado.cierre || { texto: "Sesión completada.", tipo: "success" };
+        avisar(cierre.texto, cierre.tipo, { duration: 10000 });
         router.replace(`/pro?proxima=${citaId}`, { scroll: false });
       } else {
         avisar("Sesión marcada como ausente.", "success");

@@ -23,7 +23,11 @@ export default function ProximaSesion({ bookingContext, previousAppointment }) {
       onClose={volver}
       onSuccess={(resultado) => {
         const cuantas = Number(resultado?.createdCount || 1);
-        avisar(cuantas > 1 ? `Se agendaron ${cuantas} sesiones.` : "Próxima sesión agendada.", "success");
+        avisar(
+          resultado?.resumen || (cuantas > 1 ? `Se agendaron ${cuantas} sesiones.` : "Próxima sesión agendada."),
+          "success",
+          { duration: 8000 }
+        );
         volver();
       }}
     />

@@ -12,7 +12,7 @@ import { contextoParaAgendar } from "@/lib/pro/contexto-para-agendar";
 function huellaDeCitas(citas) {
   let h = 0x811c9dc5;
   for (const c of citas) {
-    for (const ch of `${c.id}:${c.status}|`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
+    for (const ch of `${c.id}:${c.status}:${c.paymentStatus}:${(c.invoices || []).map((f) => `${f.invoiceNumber}${f.feStatus}`).join(",")}|`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
   }
   return (h >>> 0).toString(36);
 }
@@ -36,6 +36,11 @@ export default async function ProfesionalCitasPage() {
       include: {
         patient: { select: { id: true, name: true, email: true, phone: true } },
         service: { select: { id: true, title: true, price: true, durationMin: true } },
+        invoices: {
+          where: { invoiceType: "CUSTOMER_INVOICE" },
+          orderBy: { invoiceDate: "asc" },
+          select: { invoiceNumber: true, feStatus: true },
+        },
       },
       take: 300,
     }),

@@ -10,6 +10,7 @@ import {
   cancelAppointmentByProfessional,
 } from "@/actions/agenda-actions";
 import { cobrarCita } from "@/actions/payment-actions";
+import { marcaDeCobro } from "@/lib/cierre-de-sesion";
 import CancelAppointmentModal from "./appointments/CancelAppointmentModal";
 import ProfessionalRescheduleModal from "./appointments/ProfessionalRescheduleModal";
 import CreateProfessionalAppointmentModal from "./appointments/CreateProfessionalAppointmentModal";
@@ -108,6 +109,23 @@ function SectionHeader({ title, count, description }) {
   );
 }
 
+const ESTILO_MARCA = {
+  success: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  warning: "bg-amber-50 text-amber-800 border-amber-200",
+  error: "bg-red-50 text-red-800 border-red-200",
+};
+
+/** Qué respalda el cobro de una cita completada: su factura, o lo que falta. */
+function MarcaDeCobro({ cita }) {
+  const marca = marcaDeCobro(cita);
+  if (!marca) return null;
+  return (
+    <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${ESTILO_MARCA[marca.tipo]}`}>
+      {marca.texto}
+    </span>
+  );
+}
+
 function EmptySection({ title }) {
   return (
     <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
@@ -159,8 +177,14 @@ export default function ProfessionalAppointmentsPanel({
       const result = await updateAppointmentStatus(id, newStatus);
       if (result.success) {
         updateAppointmentLocally(id, { status: newStatus });
-        const labels = { COMPLETED: "Cita marcada como completada.", NO_SHOW: "Cita marcada como ausente." };
-        setToast({ message: labels[newStatus] || "Estado actualizado.", type: "success" });
+        // El aviso global y no el toast del panel: completar cambia la `key`
+        // y el panel se rearma, así que el toast local se perdía sin verse.
+        if (newStatus === "COMPLETED" && result.cierre) {
+          avisar(result.cierre.texto, result.cierre.tipo, { duration: 10000 });
+        } else {
+          const labels = { COMPLETED: "Cita marcada como completada.", NO_SHOW: "Cita marcada como ausente." };
+          avisar(labels[newStatus] || "Estado actualizado.", "success");
+        }
         // Terminar una sesión es el momento de agendar la siguiente: se abre
         // la agenda ya armada en vez de dejar que el profesional la busque.
         if (newStatus === "COMPLETED") setNextSessionApt({ id });
@@ -279,6 +303,7 @@ export default function ProfessionalAppointmentsPanel({
               Sin pagar
             </span>
           ) : null}
+          <MarcaDeCobro cita={appointment} />
           {appointment.parentAppointmentId ? (
             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">
               Seguimiento
@@ -525,7 +550,11 @@ export default function ProfessionalAppointmentsPanel({
             const cuantas = Number(result?.createdCount || 1);
             // El aviso global y no el toast del panel: las citas nuevas cambian
             // la `key` y el panel se rearma antes de mostrarlo.
-            avisar(cuantas > 1 ? `Se agendaron ${cuantas} sesiones.` : "Próxima sesión agendada.", "success");
+            avisar(
+              result?.resumen || (cuantas > 1 ? `Se agendaron ${cuantas} sesiones.` : "Próxima sesión agendada."),
+              "success",
+              { duration: 8000 }
+            );
           }}
         />
       ) : null}

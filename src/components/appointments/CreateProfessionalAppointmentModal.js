@@ -13,10 +13,21 @@ import {
   formatSelectedLabel,
   formatSlotTime,
 } from "@/lib/appointment-slots";
-import { RECURRENCE_RULES } from "@/lib/appointment-recurrence";
+import { buildRecurringStarts, RECURRENCE_OPTIONS, RECURRENCE_RULES } from "@/lib/appointment-recurrence";
 import RecurrenceFields from "@/components/appointments/RecurrenceFields";
 
 const SEMANA_MS = 7 * 24 * 60 * 60 * 1000;
+// Al cerrar una sesión lo habitual es seguir el mismo día y hora cada semana:
+// es lo que el modal propone, y el profesional lo cambia si acordaron otra cosa.
+const SESIONES_SUGERIDAS = 4;
+
+/** «vie 11 dic, 18 dic, 25 dic y vie 1 ene, a las 12:00» */
+function fechasDeLaSerie(inicios) {
+  if (!inicios.length) return "";
+  const dias = inicios.map((inicio) => formatDayTab(inicio));
+  const lista = dias.length > 1 ? `${dias.slice(0, -1).join(", ")} y ${dias.at(-1)}` : dias[0];
+  return `${lista}, a las ${formatSlotTime(inicios[0])}`;
+}
 
 export default function CreateProfessionalAppointmentModal({
   patients = [],
@@ -40,8 +51,14 @@ export default function CreateProfessionalAppointmentModal({
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [selectedISO, setSelectedISO] = useState("");
   const [sugerido, setSugerido] = useState(false);
-  const [recurrenceRule, setRecurrenceRule] = useState(RECURRENCE_RULES.NONE);
-  const [recurrenceCount, setRecurrenceCount] = useState(4);
+  // null = todavía sin revisar; si no, el horario propuesto y si estaba libre.
+  const [propuesta, setPropuesta] = useState(null);
+  // Si ya tiene otra cita por delante no se propone una serie encima.
+  const proponerSerie = Boolean(previous && !previous.nextLabel);
+  const [recurrenceRule, setRecurrenceRule] = useState(
+    proponerSerie ? RECURRENCE_RULES.WEEKLY : RECURRENCE_RULES.NONE
+  );
+  const [recurrenceCount, setRecurrenceCount] = useState(SESIONES_SUGERIDAS);
   const [error, setError] = useState("");
   const [conflictMeta, setConflictMeta] = useState(null);
   const [isPending, startTransition] = useTransition();
@@ -67,13 +84,28 @@ export default function CreateProfessionalAppointmentModal({
     if (!previous || sugerido) return;
     setSugerido(true);
     const objetivo = new Date(previous.date).getTime() + SEMANA_MS;
+    let libre = false;
     days.forEach((dayItem, index) => {
       if (dayItem.slots.some((slot) => slot.start.getTime() === objetivo)) {
+        libre = true;
         setSelectedDayIdx(index);
         setSelectedISO(new Date(objetivo).toISOString());
       }
     });
+    setPropuesta({ iso: new Date(objetivo).toISOString(), libre });
   }, [previous, sugerido, days]);
+
+  const inicios = useMemo(
+    () => (selectedISO ? buildRecurringStarts(new Date(selectedISO), recurrenceRule, recurrenceCount) : []),
+    [selectedISO, recurrenceRule, recurrenceCount]
+  );
+  const frecuencia =
+    RECURRENCE_OPTIONS.find((opcion) => opcion.value === recurrenceRule)?.label.toLowerCase() || "";
+
+  function resumenDeLoAgendado() {
+    if (inicios.length > 1) return `Se agendaron ${inicios.length} sesiones, ${frecuencia}: ${fechasDeLaSerie(inicios)}.`;
+    return selectedISO ? `Próxima sesión agendada: ${formatSelectedLabel(new Date(selectedISO))}.` : "";
+  }
 
   function handleConfirm() {
     if (!patientId || !serviceId || !selectedISO) {
@@ -104,7 +136,7 @@ export default function CreateProfessionalAppointmentModal({
           return;
         }
   
-        onSuccess?.(result);
+        onSuccess?.({ ...result, resumen: resumenDeLoAgendado() });
         onClose();
       } catch (fallo) {
         // Antes esto se perdía como promesa rechazada: ni mensaje ni cambio.
@@ -133,13 +165,22 @@ export default function CreateProfessionalAppointmentModal({
         {previous ? (
           <div className="space-y-1 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-slate-800">
             <p>
-              La sesión quedó completada. Si ya acordaron la próxima, agéndela acá: nace
-              confirmada y el paciente recibe el aviso.
+              La sesión quedó completada. Las citas que agendes acá nacen confirmadas y el
+              paciente recibe el aviso.
             </p>
             {previous.nextLabel ? (
               <p className="font-semibold">Ya tiene agendada: {previous.nextLabel}.</p>
+            ) : propuesta?.libre ? (
+              <p className="font-semibold">
+                Te proponemos el mismo horario cada semana. Si acordaron otra cosa, cambiá el día,
+                la hora o la recurrencia más abajo.
+              </p>
+            ) : propuesta ? (
+              <p className="font-semibold text-amber-800">
+                El mismo horario de la semana próxima ({formatSelectedLabel(new Date(propuesta.iso))}) no
+                está libre en tu agenda: elegí otro horario abajo.
+              </p>
             ) : null}
-            <p className="text-slate-600">Para varias sesiones seguidas, use «Recurrencia» más abajo.</p>
           </div>
         ) : null}
 
@@ -244,19 +285,30 @@ export default function CreateProfessionalAppointmentModal({
           </>
         )}
 
-        {selectedISO && (
-          <div className="rounded-xl border-l-4 border-blue-600 bg-slate-50 px-4 py-2 text-sm text-slate-800">
-            Horario elegido: <strong>{formatSelectedLabel(new Date(selectedISO))}</strong>{" "}
-            <span className="text-slate-500">(hora de Costa Rica)</span>
-          </div>
-        )}
-
         <RecurrenceFields
           recurrenceRule={recurrenceRule}
           recurrenceCount={recurrenceCount}
           onRuleChange={setRecurrenceRule}
           onCountChange={setRecurrenceCount}
         />
+
+        {/* Debajo de la recurrencia a propósito: resume las dos elecciones y
+            dice exactamente qué citas se van a crear. */}
+        {selectedISO && (
+          <div className="rounded-xl border-l-4 border-blue-600 bg-slate-50 px-4 py-2 text-sm text-slate-800">
+            {inicios.length > 1 ? (
+              <>
+                Se van a agendar <strong>{inicios.length} sesiones</strong>, {frecuencia}:{" "}
+                <strong>{fechasDeLaSerie(inicios)}</strong>{" "}
+              </>
+            ) : (
+              <>
+                Horario elegido: <strong>{formatSelectedLabel(new Date(selectedISO))}</strong>{" "}
+              </>
+            )}
+            <span className="text-slate-500">(hora de Costa Rica)</span>
+          </div>
+        )}
 
         {error && (
           <div className="space-y-2 rounded-xl border border-accent-300 bg-accent-100 p-3 text-sm text-neutral-900">
@@ -286,7 +338,15 @@ export default function CreateProfessionalAppointmentModal({
             disabled={isPending || !selectedISO || !patientId || !serviceId}
             className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {isPending ? "Creando..." : previous ? "Agendar próxima sesión" : "Crear cita"}
+            {isPending
+              ? "Creando..."
+              : previous
+                ? inicios.length > 1
+                  ? `Agendar ${inicios.length} sesiones`
+                  : "Agendar próxima sesión"
+                : inicios.length > 1
+                  ? `Crear ${inicios.length} citas`
+                  : "Crear cita"}
           </button>
         </div>
       </div>
