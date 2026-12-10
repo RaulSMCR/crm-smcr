@@ -12,6 +12,7 @@ import {
 import { cobrarCita } from "@/actions/payment-actions";
 import { marcaDeCobro } from "@/lib/cierre-de-sesion";
 import CancelAppointmentModal from "./appointments/CancelAppointmentModal";
+import { mensajeDeCancelacion } from "@/lib/cancelar-serie";
 import ProfessionalRescheduleModal from "./appointments/ProfessionalRescheduleModal";
 import CreateProfessionalAppointmentModal from "./appointments/CreateProfessionalAppointmentModal";
 import AcceptRecurringAppointmentModal from "./appointments/AcceptRecurringAppointmentModal";
@@ -216,10 +217,10 @@ export default function ProfessionalAppointmentsPanel({
     }
   };
 
-  const handleCancel = async (appointmentId, reason) => {
+  const handleCancel = async (appointmentId, reason, opciones) => {
     let result;
     try {
-      result = await cancelAppointmentByProfessional(appointmentId, reason);
+      result = await cancelAppointmentByProfessional(appointmentId, reason, opciones);
     } catch (fallo) {
       const message = String(fallo?.message || "").trim() || "No se pudo cancelar la cita.";
       setToast({ message, type: "error" });
@@ -227,7 +228,7 @@ export default function ProfessionalAppointmentsPanel({
     }
     if (result?.success) {
       updateAppointmentLocally(appointmentId, { status: "CANCELLED_BY_PRO" });
-      setToast({ message: "Cita cancelada correctamente.", type: "success" });
+      avisar(mensajeDeCancelacion(result), "success");
     } else {
       setToast({ message: result?.error || "No se pudo cancelar la cita.", type: "error" });
     }

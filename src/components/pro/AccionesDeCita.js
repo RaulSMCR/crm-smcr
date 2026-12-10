@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { cancelAppointmentByProfessional } from "@/actions/agenda-actions";
 import AcceptRecurringAppointmentModal from "@/components/appointments/AcceptRecurringAppointmentModal";
 import CancelAppointmentModal from "@/components/appointments/CancelAppointmentModal";
+import { mensajeDeCancelacion } from "@/lib/cancelar-serie";
 import ProfessionalRescheduleModal from "@/components/appointments/ProfessionalRescheduleModal";
 
 const BOTON =
@@ -38,10 +39,10 @@ export default function AccionesDeCita({ cita }) {
     router.refresh();
   };
 
-  async function cancelar(id, motivo) {
+  async function cancelar(id, motivo, opciones) {
     try {
-      const resultado = await cancelAppointmentByProfessional(id, motivo);
-      if (resultado?.success) listo("Cita cancelada. El paciente recibe el aviso.");
+      const resultado = await cancelAppointmentByProfessional(id, motivo, opciones);
+      if (resultado?.success) listo(mensajeDeCancelacion(resultado));
       return resultado;
     } catch (fallo) {
       return { error: String(fallo?.message || "").trim() || "No se pudo cancelar la cita." };

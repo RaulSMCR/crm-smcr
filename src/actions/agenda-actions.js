@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { ESTADOS_CANCELABLES, filtroSiguientesDeLaSerie } from "@/lib/cancelar-serie";
 import { getSession } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import {
@@ -743,60 +744,124 @@ export async function updateAppointmentStatus(appointmentId, newStatus) {
   }
 }
 
-export async function cancelAppointmentByProfessional(appointmentId, reason) {
+/**
+ * Cuántas citas caerían con «esta y las siguientes» (ver lib/cancelar-serie).
+ * Las del acuerdo de atención no cuentan: se cortan terminando el acuerdo.
+ */
+export async function contarSiguientesDeLaSerie(appointmentId) {
+  try {
+    const professionalId = await requireProfessionalProfileId();
+    const cita = await prisma.appointment.findUnique({
+      where: { id: toStr(appointmentId) },
+      select: { id: true, patientId: true, professionalId: true, date: true, acuerdoId: true },
+    });
+    if (!cita || cita.professionalId !== professionalId) return { siguientes: 0 };
+    const siguientes = await prisma.appointment.findMany({
+      where: filtroSiguientesDeLaSerie(cita),
+      orderBy: { date: "asc" },
+      select: { date: true },
+    });
+    return {
+      siguientes: siguientes.length,
+      ultima: siguientes.at(-1)?.date?.toISOString() ?? null,
+      esDeAcuerdo: Boolean(cita.acuerdoId),
+    };
+  } catch (error) {
+    console.error("contarSiguientesDeLaSerie error:", error?.message);
+    return { siguientes: 0 };
+  }
+}
+
+const INCLUDE_CITA_CANCELADA = {
+  patient: { select: { name: true, email: true } },
+  professional: {
+    select: {
+      id: true,
+      googleRefreshToken: true,
+      user: { select: { name: true, email: true } },
+    },
+  },
+  service: { select: { title: true } },
+};
+
+/**
+ * Cancela una cita y, si se pide, todas las siguientes del mismo paciente.
+ *
+ * `avisarPaciente` decide el correo de la cita elegida; las siguientes nunca lo
+ * mandan: cuando el paciente se toma un tiempo, un correo por cada martes
+ * cancelado es ruido. De Google se quitan todas (el borrado no le avisa al
+ * paciente).
+ */
+export async function cancelAppointmentByProfessional(appointmentId, reason, opciones = {}) {
   try {
     const professionalId = await requireProfessionalProfileId();
     const id = toStr(appointmentId);
     const reasonStr = toStr(reason).trim();
+    const avisarPaciente = opciones?.avisarPaciente !== false;
+    const incluirSiguientes = opciones?.incluirSiguientes === true;
 
     if (!id) return { error: "ID de cita inválido." };
     if (!reasonStr) return { error: "Debes indicar el motivo de cancelación." };
 
     const appointment = await prisma.appointment.findUnique({
       where: { id },
-      include: {
-        professional: { include: { user: true } },
-        patient: true,
-        service: true,
-      },
+      select: { id: true, status: true, professionalId: true, patientId: true, date: true },
     });
 
     if (!appointment) return { error: "Cita no encontrada." };
     if (appointment.professionalId !== professionalId) {
       return { error: "No es posible cancelar citas de otro profesional." };
     }
-    if (!["PENDING", "CONFIRMED"].includes(appointment.status)) {
+    if (!ESTADOS_CANCELABLES.includes(appointment.status)) {
       return { error: "Esta cita no puede cancelarse (estado inválido)." };
     }
 
-    const updated = await prisma.appointment.update({
-      where: { id },
-      data: {
-        status: "CANCELLED_BY_PRO",
-        cancelReason: reasonStr,
-        canceledBy: "PROFESSIONAL",
-        canceledAt: new Date(),
-      },
-      include: {
-        patient: { select: { name: true, email: true } },
-        professional: {
-          select: {
-            id: true,
-            googleRefreshToken: true,
-            user: { select: { name: true, email: true } },
-          },
-        },
-        service: { select: { title: true } },
-      },
+    const datosCancelacion = {
+      status: "CANCELLED_BY_PRO",
+      cancelReason: reasonStr,
+      canceledBy: "PROFESSIONAL",
+      canceledAt: new Date(),
+    };
+
+    // Una sola transacción: o caen todas o ninguna. El filtro de estado en cada
+    // `update` evita pisar una cita que cambió entre la lectura y la escritura.
+    const canceladas = await prisma.$transaction(async (tx) => {
+      const ids = [id];
+      if (incluirSiguientes) {
+        const siguientes = await tx.appointment.findMany({
+          where: filtroSiguientesDeLaSerie(appointment),
+          select: { id: true },
+        });
+        ids.push(...siguientes.map((cita) => cita.id));
+      }
+      const { count } = await tx.appointment.updateMany({
+        where: { id: { in: ids }, status: { in: ESTADOS_CANCELABLES } },
+        data: datosCancelacion,
+      });
+      if (count === 0) return [];
+      return tx.appointment.findMany({
+        where: { id: { in: ids }, status: "CANCELLED_BY_PRO", canceledAt: datosCancelacion.canceledAt },
+        orderBy: { date: "asc" },
+        include: INCLUDE_CITA_CANCELADA,
+      });
     });
 
-    await Promise.allSettled([
-      syncGoogleCalendarEvent(updated),
-      sendAppointmentNotifications(updated, `La cita fue cancelada por el profesional: "${reasonStr}"`),
-    ]);
+    const elegida = canceladas.find((cita) => cita.id === id);
+    if (!elegida) return { error: "Esta cita no puede cancelarse (estado inválido)." };
+
+    // Google de a una: son pocas y así no se dispara el límite de la API.
+    for (const cita of canceladas) {
+      await syncGoogleCalendarEvent(cita).catch(() => {});
+    }
+    if (avisarPaciente) {
+      await sendAppointmentNotifications(
+        elegida,
+        `La cita fue cancelada por el profesional: "${reasonStr}"`
+      ).catch(() => {});
+    }
 
     revalidateAgendaPaths();
-    return { success: true };
+    return { success: true, canceladas: canceladas.length, avisado: avisarPaciente };
   } catch (error) {
     console.error("cancelAppointmentByProfessional error:", error);
     return { error: "Error interno al cancelar. Por favor, intentelo nuevamente." };
