@@ -32,6 +32,7 @@ export async function POST(request) {
       return json({ error: "Las dos contraseñas no coinciden. Revisalas e intentá de nuevo." }, 400);
     }
 
+    const expired = () => json({ error: "El enlace venció o ya se usó. Pedí uno nuevo desde «Olvidé mi contraseña»." }, 400);
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
 
     const user = await prisma.user.findFirst({
@@ -43,12 +44,13 @@ export async function POST(request) {
       select: { id: true },
     });
 
-    if (!user) return json({ error: "El enlace venció o ya se usó. Pedí uno nuevo desde «Olvidé mi contraseña»." }, 400);
+    if (!user) return expired();
 
     const passwordHash = await bcrypt.hash(newPassword, 12);
 
-    await prisma.user.update({
-      where: { id: user.id },
+    // El enlace puede haber vencido, cambiado o sido consumido durante bcrypt.
+    const { count } = await prisma.user.updateMany({
+      where: { id: user.id, isActive: true, resetTokenHash: tokenHash, resetTokenExp: { gt: new Date() } },
       data: {
         passwordHash,
         resetTokenHash: null,
@@ -57,9 +59,10 @@ export async function POST(request) {
       },
     });
 
+    if (count !== 1) return expired();
     return json({ ok: true, message: "Contraseña actualizada con éxito. Ya puede ingresar y continuar con su proceso." }, 200);
-  } catch (e) {
-    console.error("reset-password error:", e);
+  } catch {
+    console.error("reset-password error");
     return json({ error: "Error interno. Por favor, intente nuevamente para seguir adelante con seguridad." }, 500);
   }
 }

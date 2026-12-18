@@ -16,7 +16,7 @@ const PAYMENT_CONTEXT = {
   patient: { select: {
     name: true, email: true, identification: true,
     billingName: true, billingIdType: true, billingIdNumber: true, billingEmail: true,
-    hasInsurance: true, useInsuranceForPayment: true, insuranceName: true, insuranceTemplateUrl: true,
+    hasInsurance: true, useInsuranceForPayment: true, insuranceName: true, insuranceTemplateUrl: true, insuranceTemplateProId: true,
   } },
   professional: { select: { academicDegree: true, user: { select: { name: true, email: true } } } },
 };

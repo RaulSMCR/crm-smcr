@@ -53,7 +53,7 @@ export async function POST(request) {
 
     const user = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, email: true, isActive: true },
+      select: { id: true, email: true, isActive: true, sessionVersion: true },
     });
 
     // Respuesta neutra SIEMPRE (no revelar si existe el email)
@@ -65,19 +65,20 @@ export async function POST(request) {
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
     const exp = ttlToDate(RESET_TOKEN_TTL_HOURS);
 
-    await prisma.user.update({
-      where: { id: user.id },
+    const { count } = await prisma.user.updateMany({
+      where: { id: user.id, email, isActive: true, sessionVersion: user.sessionVersion },
       data: {
         resetTokenHash: tokenHash,
         resetTokenExp: exp,
       },
     });
 
+    if (count !== 1) return json(neutral, 200);
     await sendResetPasswordEmail(user.email, rawToken);
 
     return json(neutral, 200);
-  } catch (e) {
-    console.error("forgot-password error:", e);
+  } catch {
+    console.error("forgot-password error");
     // neutro por seguridad
     return json(neutral, 200);
   }

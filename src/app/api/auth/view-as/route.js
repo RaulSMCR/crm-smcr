@@ -9,11 +9,10 @@ export const dynamic = "force-dynamic";
  * en los logs del runtime. Una línea por activación y por salida, en JSON para
  * que sea consultable sin parsear texto libre.
  */
-function logViewChange({ adminId, email, from, to }) {
+function logViewChange({ adminId, from, to }) {
   console.log(JSON.stringify({
     event: "admin.view-as",
     adminId,
-    adminEmail: email || null,
     from,
     to,
     at: new Date().toISOString(),
@@ -27,14 +26,14 @@ function clearViewCookie(response) {
 export async function POST(request) {
   try {
     const sessionToken = request.cookies.get("session")?.value;
-    const baseSession = sessionToken ? await verifyToken(sessionToken) : null;
+    const baseSession = sessionToken ? await verifyToken(sessionToken).catch(() => null) : null;
     const adminId = String(baseSession?.sub || baseSession?.userId || "");
     if (!adminId || baseSession?.role !== "ADMIN") {
       return NextResponse.json({ error: "Solo un administrador puede cambiar la vista." }, { status: 403 });
     }
 
-    const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true, isActive: true } });
-    if (!admin?.isActive || admin.role !== "ADMIN") {
+    const admin = await prisma.user.findUnique({ where: { id: adminId }, select: { role: true, isActive: true, sessionVersion: true } });
+    if (!admin?.isActive || admin.role !== "ADMIN" || admin.sessionVersion !== baseSession.sessionVersion) {
       return NextResponse.json({ error: "Sesión administrativa inválida." }, { status: 403 });
     }
 
@@ -52,16 +51,16 @@ export async function POST(request) {
 
     if (target === "ADMIN") {
       clearViewCookie(response);
-      logViewChange({ adminId, email: baseSession.email, from: previous, to: "ADMIN" });
+      logViewChange({ adminId, from: previous, to: "ADMIN" });
       return response;
     }
 
     const viewToken = await signAdminViewToken(adminId, target);
     response.cookies.set({ name: "admin_view", value: viewToken, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: ADMIN_VIEW_MAX_AGE_SECONDS });
-    logViewChange({ adminId, email: baseSession.email, from: previous, to: target });
+    logViewChange({ adminId, from: previous, to: target });
     return response;
-  } catch (error) {
-    console.error("Admin view error:", error);
+  } catch {
+    console.error("Admin view error");
     return NextResponse.json({ error: "No se pudo cambiar la vista." }, { status: 500 });
   }
 }

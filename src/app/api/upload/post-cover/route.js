@@ -63,8 +63,8 @@ export async function POST(request) {
     });
 
     return NextResponse.json({ url: withImageCacheBust(publicUrl) });
-  } catch (error) {
-    console.error("Error subiendo portada de articulo:", error);
-    return NextResponse.json({ error: error.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("Error subiendo portada de articulo.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

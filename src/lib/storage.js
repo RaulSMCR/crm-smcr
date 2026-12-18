@@ -17,11 +17,13 @@ export function storageReference(bucket, path) {
 }
 
 export function parseStorageReference(value) {
-  const raw = String(value || "").trim();
-  if (!raw || raw.includes("\\") || raw.includes("..")) return null;
-  const match = raw.match(/^([^/]+)\/(.+)$/);
-  if (!match || !match[2] || match[2].startsWith("/") || match[2].includes("//")) return null;
-  return { bucket: match[1], path: match[2] };
+  // Los nombres los genera el servidor. Evitar que la URL de Storage
+  // normalice la ruta después de comprobar el propietario y el directorio.
+  if (typeof value !== "string" || value.includes("..")) return null;
+  const [bucket, ...parts] = value.split("/");
+  if (!/^[a-zA-Z0-9_-]+$/.test(bucket) || !parts.length) return null;
+  if (parts.some(part => !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part))) return null;
+  return { bucket, path: parts.join("/") };
 }
 
 export function fileApiUrl(bucket, path) {

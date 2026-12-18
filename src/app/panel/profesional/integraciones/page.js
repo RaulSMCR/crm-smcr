@@ -46,7 +46,7 @@ export default async function IntegracionesPage({ searchParams }) {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {errorParam === "google_denied"
             ? "Conexión cancelada. Puede intentarlo nuevamente cuando lo desee."
-            : `Error al conectar: ${decodeURIComponent(errorParam)}`}
+            : `Error al conectar: ${errorParam}`}
         </div>
       )}
 

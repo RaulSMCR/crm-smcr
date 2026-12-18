@@ -7,13 +7,41 @@ import { getCalendarClient } from "@/lib/google";
 import { sincronizarCitasConGoogle } from "@/lib/appointments";
 import { filtroCitasSinGoogle } from "@/lib/google-sync-alert";
 import { revalidatePath } from "next/cache";
-import { requireProfessionalProfileId } from "@/lib/auth-guards";
+import { cookies } from "next/headers";
+import { createHash, randomBytes } from "node:crypto";
+import { requireProfessionalContext } from "@/lib/auth-guards";
+
+const secure = process.env.NODE_ENV === "production";
+const verifierCookie = secure ? "__Host-google-pkce" : "google-pkce";
+const cookieOptions = { httpOnly: true, sameSite: "lax", secure, path: "/" };
+
+async function profileForChange() {
+  const { session, professionalProfileId } = await requireProfessionalContext();
+  if (session.isPreview) throw new Error("No se puede modificar Google Calendar en vista previa.");
+  return professionalProfileId;
+}
+
+// El verificador queda en una cookie temporal. El estado vincula el intento
+// con la sesión que lo inició, incluso si cambia la cuenta en el mismo equipo.
+function oauthState(store, verifier) {
+  const session = store.get("session")?.value;
+  if (!session) throw new Error("Sesión requerida.");
+  return createHash("sha256").update(session).update(":").update(verifier).digest("base64url");
+}
 
 /** 1) Generar URL de autorización */
 export async function generarUrlConexionGoogle() {
+  await profileForChange();
+  const store = await cookies();
+  const verifier = randomBytes(32).toString("base64url");
+  const state = oauthState(store, verifier);
+  store.set(verifierCookie, verifier, { ...cookieOptions, maxAge: 600 });
   const oauth2Client = getOAuth2Client();
 
   const url = oauth2Client.generateAuthUrl({
+    state,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
     access_type: "offline",
     scope: [
       "https://www.googleapis.com/auth/calendar",
@@ -28,7 +56,7 @@ export async function generarUrlConexionGoogle() {
 
 /** 3) Desconectar Google Calendar */
 export async function desconectarGoogle() {
-  const professionalId = await requireProfessionalProfileId();
+  const professionalId = await profileForChange();
   await prisma.professionalProfile.update({
     where: { id: String(professionalId) },
     data: { googleRefreshToken: null },
@@ -67,15 +95,17 @@ async function yaEstaConectado(professionalId) {
 }
 
 /** 2) Intercambiar code por tokens y guardar refresh_token */
-export async function guardarCredencialesGoogle(code) {
-  const professionalId = await requireProfessionalProfileId();
-  if (!code) return { error: "Falta el parámetro 'code'." };
-
-  // El callback invoca esta función durante el render de su página; el redirect
-  // posterior recarga la pantalla dinámica, así que acá no corresponde revalidar.
+export async function guardarCredencialesGoogle(code, state) {
   try {
+    const professionalId = await profileForChange();
+    const store = await cookies();
+    const codeVerifier = store.get(verifierCookie)?.value;
+    if (!codeVerifier || typeof code !== "string" || !code || state !== oauthState(store, codeVerifier)) {
+      return { error: "Vuelva a iniciar la conexión desde el panel profesional." };
+    }
+    store.set(verifierCookie, "", { ...cookieOptions, maxAge: 0 });
     const oauth2Client = getOAuth2Client();
-    const { tokens } = await oauth2Client.getToken(String(code));
+    const { tokens } = await oauth2Client.getToken({ code, codeVerifier });
 
     // Google solo devuelve refresh_token la primera vez que se otorga el
     // consentimiento. Si no vino uno pero ya teníamos el anterior guardado, la
@@ -98,30 +128,9 @@ export async function guardarCredencialesGoogle(code) {
     await publicarCitasSinEvento(professionalId);
 
     return { success: true };
-  } catch (err) {
-    // Los códigos de autorización son de un solo uso. Si la página del callback
-    // se ejecuta dos veces —un refresh, un prefetch del navegador, un doble
-    // clic—, el segundo canje falla con `invalid_grant` aunque el primero haya
-    // guardado el token. Eso mostraba "Conectado" y un error a la vez, que es
-    // desconcertante y hacía creer que la integración no había funcionado.
-    const motivo = err?.response?.data?.error || err?.message || "";
-
-    if (motivo === "invalid_grant" && (await yaEstaConectado(professionalId))) {
-      return { success: true };
-    }
-
-    // El detalle de Google va al log del servidor: es lo único que permite
-    // distinguir un código vencido de un secreto mal configurado.
-    console.error("Error guardando tokens Google:", {
-      error: err?.response?.data?.error,
-      description: err?.response?.data?.error_description,
-      message: err?.message,
-    });
-
-    const detalle = err?.response?.data?.error_description || motivo;
-    return {
-      error: detalle ? `No se pudo conectar con Google (${detalle}).` : "Error al conectar con Google.",
-    };
+  } catch {
+    console.error("No se pudo completar la conexión con Google Calendar.");
+    return { error: "No se pudo conectar con Google. Inicie nuevamente la conexión." };
   }
 }
 
@@ -164,7 +173,7 @@ function diagnosticoListaCalendarios(error) {
 /** 4) Los calendarios de la cuenta, para que el profesional elija cuáles cuentan */
 export async function listarCalendariosGoogle() {
   try {
-    const professionalId = await requireProfessionalProfileId();
+    const { professionalProfileId: professionalId } = await requireProfessionalContext();
 
     const profile = await prisma.professionalProfile.findUnique({
       where: { id: String(professionalId) },
@@ -214,7 +223,7 @@ export async function guardarCalendariosGoogle({
   soloAvisan = [],
 }) {
   try {
-    const professionalId = await requireProfessionalProfileId();
+    const professionalId = await profileForChange();
 
     const deTrabajo = String(calendarioDeTrabajo || "").trim() || "primary";
     const extras = [...new Set(
@@ -247,8 +256,8 @@ export async function guardarCalendariosGoogle({
     revalidatePath("/panel/profesional/horarios");
     revalidatePath("/panel/profesional/citas");
     return { success: true };
-  } catch (error) {
-    console.error("Error guardando calendarios de Google:", error?.message);
+  } catch {
+    console.error("Error guardando calendarios de Google.");
     return { success: false, error: "No se pudo guardar la selección." };
   }
 }

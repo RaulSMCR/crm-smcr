@@ -7,12 +7,7 @@ import { login } from "@/actions/auth-actions";
 import AuthTurnstile, { CAPTCHA_ENABLED } from "@/components/AuthTurnstile";
 import { WHATSAPP_DISPLAY, WHATSAPP_URL } from "@/lib/contact-info";
 import Link from "next/link";
-
-function safeNextPath(nextValue) {
-  const next = String(nextValue || "");
-  if (!next || !next.startsWith("/") || next.startsWith("//")) return null;
-  return next;
-}
+import { safeNextPath } from "@/lib/safe-next-path";
 
 const PANELS = {
   patient: {

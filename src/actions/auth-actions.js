@@ -91,8 +91,8 @@ async function linkLeadsToUser(userId, email) {
       where: { email: String(email).trim().toLowerCase(), userId: null },
       data: { userId, status: "CONVERTED" },
     });
-  } catch (error) {
-    console.error("Error vinculando leads al usuario:", error);
+  } catch {
+    console.error("Error vinculando leads al usuario.");
   }
 }
 
@@ -108,8 +108,8 @@ async function linkAnonymousMarketingEvents(userId) {
       where: { anonId, userId: null },
       data: { userId },
     });
-  } catch (error) {
-    console.error("Error vinculando eventos anonimos de marketing:", error);
+  } catch {
+    console.error("Error vinculando eventos anonimos de marketing.");
   }
 }
 
@@ -200,7 +200,7 @@ export async function login(formData) {
 
     await prisma.user
       .update({ where: { id: user.id }, data: { lastLogin: new Date() } })
-      .catch((error) => console.error("Error actualizando lastLogin:", error));
+      .catch(() => console.error("Error actualizando lastLogin."));
 
     // Adjudica al usuario los PostViewEvent anónimos de este dispositivo (cookie
     // anon_id) — misma función que usa registerUser. Cierra el hueco de que el
@@ -232,8 +232,8 @@ export async function login(formData) {
     });
 
     return { success: true, role: user.role };
-  } catch (error) {
-    console.error("Login error:", error);
+  } catch {
+    console.error("Login error.");
     return { error: "Ocurrió un error inesperado." };
   }
 }
@@ -376,7 +376,7 @@ export async function registerProfessional(formData) {
           const { error: moveError } = await supabaseAdmin.storage.from(CV_UPLOAD_BUCKET).move(pendingCvPath, destPath);
 
           if (moveError) {
-            console.error("Error moviendo CV en Supabase:", moveError);
+            console.error("Error moviendo CV en Supabase.");
           } else {
             await prisma.professionalProfile
               .update({ where: { userId: createdUser.id }, data: { cvUrl: `${CV_UPLOAD_BUCKET}/${destPath}` } })
@@ -384,8 +384,8 @@ export async function registerProfessional(formData) {
           }
         }
       }
-    } catch (error) {
-      console.error("Error handling CV move:", error);
+    } catch {
+      console.error("Error handling CV move.");
     }
 
     let verificationEmailSent = false;
@@ -393,8 +393,8 @@ export async function registerProfessional(formData) {
       try {
         await sendVerificationEmail(email, verifyToken, VERIFY_TOKEN_TTL_HOURS);
         verificationEmailSent = true;
-      } catch (error) {
-        console.error("Error enviando email de verificacion a profesional:", error);
+      } catch {
+        console.error("Error enviando email de verificacion a profesional.");
       }
     }
 
@@ -407,8 +407,8 @@ export async function registerProfessional(formData) {
     }
 
     return { success: true, message: "Registro completado. Se envió un correo de verificación para continuar de forma segura." };
-  } catch (error) {
-    console.error("Error registro profesional:", error);
+  } catch {
+    console.error("Error registro profesional.");
     return { error: "Error al crear la cuenta. Inténtalo de nuevo." };
   }
 }
@@ -513,8 +513,8 @@ export async function registerUser(formData) {
       try {
         await sendVerificationEmail(email, verifyToken, VERIFY_TOKEN_TTL_HOURS);
         verificationEmailSent = true;
-      } catch (error) {
-        console.error("Error enviando email de verificacion a paciente:", error);
+      } catch {
+        console.error("Error enviando email de verificacion a paciente.");
       }
     }
 
@@ -531,32 +531,33 @@ export async function registerUser(formData) {
     if (error?.code === "P2002") {
       return { error: "Ya existe un usuario con ese dato único. Revise correo/identificación." };
     }
-    console.error("Error registro usuario:", error);
+    console.error("Error registro usuario.");
     return { error: "Error al registrarse. Inténtalo de nuevo." };
   }
 }
 
 export async function verifyEmail(token) {
-  const rawToken = String(token || "");
-  if (!rawToken) return { error: "Token inválido." };
-
-  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const invalid = { error: "Token inválido o expirado." };
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return invalid;
+  const verifyTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const where = { verifyTokenHash, emailVerified: false, isActive: true };
 
   try {
     const user = await prisma.user.findFirst({
-      where: { verifyTokenHash: tokenHash, verifyTokenExp: { gt: new Date() } },
+      where: { ...where, verifyTokenExp: { gt: new Date() } },
+      select: { id: true, role: true, email: true, professionalProfile: { select: { isApproved: true } } },
     });
+    if (!user) return invalid;
 
-    if (!user) return { error: "Token inválido o expirado." };
-
-    await prisma.user.update({
-      where: { id: user.id },
+    const { count } = await prisma.user.updateMany({
+      where: { ...where, id: user.id, verifyTokenExp: { gt: new Date() } },
       data: { emailVerified: true, verifyTokenHash: null, verifyTokenExp: null },
     });
-
-    return { success: true, role: user.role, email: user.email };
-  } catch (error) {
-    console.error("Error verificando email:", error);
+    if (count !== 1) return invalid;
+    const isApproved = user.role !== "PROFESSIONAL" || !!user.professionalProfile?.isApproved;
+    return { success: true, role: user.role, email: user.email, isApproved };
+  } catch {
+    console.error("Error verificando email.");
     return { error: "Error al verificar." };
   }
 }
@@ -566,8 +567,8 @@ export async function logout() {
     const cookieStore = await cookies();
     cookieStore.delete("session");
     cookieStore.delete("admin_view");
-  } catch (error) {
-    console.error("Error al borrar cookie en logout (no crítico):", error);
+  } catch {
+    console.error("Error al borrar cookie en logout (no crítico).");
   }
 
   revalidatePath("/", "layout");

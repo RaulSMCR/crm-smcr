@@ -58,9 +58,12 @@ export async function GET(request) {
   }
   try {
     const url = await getSignedUrl(ref.bucket, ref.path);
-    return NextResponse.redirect(url, 302);
-  } catch (error) {
-    console.error("[files] Error creando URL firmada:", error);
+    const response = NextResponse.redirect(url, 302);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  } catch {
+    console.error("[files] Error creando URL firmada.");
     return NextResponse.json({ error: "Archivo no disponible." }, { status: 404 });
   }
 }

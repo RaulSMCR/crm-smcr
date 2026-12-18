@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { Suspense } from "react";
 import { resolverIntencionDeAgenda } from "@/lib/intencion-de-agenda-servidor";
 
@@ -9,7 +12,13 @@ import LoginClient from "./LoginClient";
 
 export default async function LoginPage({ searchParams }) {
   const resueltos = await searchParams;
-  const next = typeof resueltos?.next === "string" ? resueltos.next : "";
+  const next = safeNextPath(resueltos?.next);
+  // Un JWT revocado aún puede tener firma válida. Evitar un bucle con el panel.
+  const session = await getSession();
+  if (session) {
+    const home = { ADMIN: "/panel/admin", PROFESSIONAL: "/panel/profesional", USER: "/panel/paciente" };
+    redirect(next || home[session.role]);
+  }
   // Para quien viene de una agenda, esta pantalla no es un destino sino un
   // peaje: hay que decirle qué cita lo está esperando del otro lado, y con los
   // datos de la base, no con los del enlace.

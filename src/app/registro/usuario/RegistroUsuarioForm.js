@@ -1,4 +1,5 @@
 "use client";
+import { safeNextPath } from "@/lib/safe-next-path";
 
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -138,7 +139,7 @@ export default function RegistroUsuarioForm({ intencion = null }) {
 
   useEffect(() => {
     const next = new URLSearchParams(window.location.search).get("next") || "";
-    setNextPath(next.startsWith("/") && !next.startsWith("//") ? next : "");
+    setNextPath(safeNextPath(next) || "");
   }, []);
 
   const [form, setForm] = useState({

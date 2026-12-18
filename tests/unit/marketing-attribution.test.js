@@ -35,6 +35,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("captura de UTMs first-touch", () => {
+  it("no conserva parámetros privados de la URL ni recupera enlaces sensibles anteriores", () => {
+    visit("?utm_source=meta&token=privado&code=privado", "/blog");
+    expect(getMarketingAttributionRaw().landingPath).toBe("/blog?utm_source=meta");
+    storage.setItem(STORAGE_KEY, JSON.stringify({
+      capturedAt: new Date().toISOString(), landingPath: "/cambiar-password?token=privado",
+    }));
+    expect(getMarketingAttributionRaw().landingPath).toBe("");
+    expect(storage.getItem(STORAGE_KEY)).not.toContain("privado");
+  });
+
   it("captura los UTMs de la URL de aterrizaje", () => {
     visit("?utm_source=meta&utm_campaign=test&utm_medium=paid_social");
     captureMarketingAttribution();

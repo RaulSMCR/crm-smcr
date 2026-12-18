@@ -1,4 +1,6 @@
 ﻿// src/app/panel/admin/blog/page.js
+import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { updatePostStatus } from "@/actions/admin-actions";
@@ -6,6 +8,9 @@ import { updatePostStatus } from "@/actions/admin-actions";
 export const dynamic = "force-dynamic";
 
 export default async function AdminBlogPage({ searchParams }) {
+  const session = await getSession();
+  if (session?.role !== "ADMIN") redirect("/ingresar");
+
   const sp = await searchParams;
   const authorId = typeof sp?.authorId === "string" ? sp.authorId : null;
 
@@ -15,12 +20,12 @@ export default async function AdminBlogPage({ searchParams }) {
     prisma.post.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      include: { author: { include: { user: true } } },
+      select: { id: true, title: true, status: true, createdAt: true, author: { select: { user: { select: { name: true } } } } },
     }),
     authorId
       ? prisma.professionalProfile.findUnique({
           where: { id: authorId },
-          include: { user: true },
+          select: { user: { select: { name: true } } },
         })
       : Promise.resolve(null),
   ]);

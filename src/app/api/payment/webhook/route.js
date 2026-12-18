@@ -226,7 +226,7 @@ async function handleInsuranceClaim(transaction, paidAt) {
 
   const appointmentId = transaction.appointmentId;
   const professionalId = transaction.professionalId;
-  const templateUrl = patient.insuranceTemplateUrl || null;
+  const templateUrl = patient.insuranceTemplateProId === professionalId ? patient.insuranceTemplateUrl : null;
   const claimStatus = templateUrl ? "PENDING_SIGNED_FORM" : "AWAITING_TEMPLATE";
 
   const claim = await prisma.insuranceClaim.upsert({

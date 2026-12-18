@@ -1,9 +1,6 @@
 "use client";
 
-// Carga condicionada de GA4 y Meta Pixel (LEG-01).
-//   • GA4: solo si el consentimiento es "granted".
-//   • Meta Pixel: solo con consentimiento Y nunca en rutas sensibles
-//     (paneles autenticados, agendado, login, registro, recuperación, verificación).
+// Carga de GA4, Google Ads y Meta Pixel solo con consentimiento en páginas públicas.
 // Reacciona al consentimiento sin recargar la página (escucha onConsentChange).
 
 import Script from "next/script";
@@ -11,15 +8,8 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { getConsent, onConsentChange } from "@/lib/consent";
 
-// El Meta Pixel NO se carga en estas rutas aunque haya consentimiento.
-const PIXEL_EXCLUDED = [
-  /^\/panel(\/|$)/,
-  /^\/agendar(\/|$)/,
-  /^\/ingresar$/,
-  /^\/registro(\/|$)/,
-  /^\/recuperar$/,
-  /^\/verificar-email$/,
-];
+// No cargar nuevas etiquetas de terceros en rutas privadas o con credenciales.
+const EXCLUDED = /^\/(?:panel|mi|pro|agendar|ingresar|registro|recuperar|verificar-email|cambiar-password)(\/|$)/;
 
 export default function AnalyticsLoader({ gaId, metaPixelId, googleAdsId }) {
   const pathname = usePathname();
@@ -30,7 +20,7 @@ export default function AnalyticsLoader({ gaId, metaPixelId, googleAdsId }) {
     return onConsentChange((value) => setGranted(value === "granted"));
   }, []);
 
-  const pixelAllowedHere = !PIXEL_EXCLUDED.some((re) => re.test(pathname || ""));
+  if (!pathname || EXCLUDED.test(pathname)) return null;
 
   // Un solo gtag.js sirve para GA4 y Google Ads: se carga si hay al menos uno y
   // se configura cada destino por separado. Google Ads (ad_storage) respeta el
@@ -56,7 +46,7 @@ export default function AnalyticsLoader({ gaId, metaPixelId, googleAdsId }) {
         </>
       )}
 
-      {granted && metaPixelId && pixelAllowedHere && (
+      {granted && metaPixelId && (
         <Script id="meta-pixel-init" strategy="afterInteractive">
           {`
             !function(f,b,e,v,n,t,s)

@@ -7,7 +7,7 @@ import { captureAdIdentifiers } from "@/lib/analytics/client-identifiers";
 import { getConsent, onConsentChange } from "@/lib/consent";
 
 // Áreas privadas donde NO tiene sentido capturar atribución de marketing.
-const EXCLUDED = [/^\/panel(\/|$)/, /^\/ingresar$/];
+const EXCLUDED = [/^\/(?:panel|pro|mi|ingresar|verificar-email|cambiar-password)(\/|$)/];
 
 export default function MarketingAttributionCapture() {
   const pathname = usePathname();

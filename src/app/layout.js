@@ -141,7 +141,6 @@ export default async function RootLayout({ children }) {
       <head>
         {process.env.NODE_ENV === 'production' && (
           <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ADS_ID}`} />
             <script
               id="google-ads-consent-default"
               dangerouslySetInnerHTML={{
@@ -155,7 +154,6 @@ export default async function RootLayout({ children }) {
                     ad_personalization: 'denied'
                   });
                   gtag('js', new Date());
-                  gtag('config', '${GOOGLE_ADS_ID}');
                 `,
               }}
             />
@@ -175,7 +173,7 @@ export default async function RootLayout({ children }) {
         <ToastProvider>
         <MarketingAttributionCapture />
         {process.env.NODE_ENV === 'production' && (
-          <AnalyticsLoader gaId={GA_ID} metaPixelId={META_PIXEL_ID} />
+          <AnalyticsLoader googleAdsId={GOOGLE_ADS_ID} gaId={GA_ID} metaPixelId={META_PIXEL_ID} />
         )}
         <JsonLd data={grafoSitio} />
         <Header />

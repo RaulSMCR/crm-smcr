@@ -29,7 +29,6 @@ export async function getAdminAppointments({ status } = {}) {
       professional: {
         select: {
           id: true,
-          googleRefreshToken: true,
           user: { select: { name: true, email: true } },
         },
       },

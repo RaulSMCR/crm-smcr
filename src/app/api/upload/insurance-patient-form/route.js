@@ -65,12 +65,12 @@ export async function POST(request) {
         proEmail: lastAppointment.professional.user.email,
         patientName: patient.name,
         patientFormUrl: url,
-      }).catch((e) => console.error("[insurance-patient-form] email error:", e));
+      }).catch(() => console.error("[insurance-patient-form] email error."));
     }
 
     return NextResponse.json({ url });
-  } catch (err) {
-    console.error("[upload/insurance-patient-form] Error:", err);
-    return NextResponse.json({ error: err.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("[upload/insurance-patient-form] Error.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

@@ -47,8 +47,8 @@ export async function POST(request) {
     });
 
     return NextResponse.json({ url: withImageCacheBust(publicUrl) });
-  } catch (err) {
-    console.error("Error subiendo avatar:", err);
-    return NextResponse.json({ error: err.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("Error subiendo avatar.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

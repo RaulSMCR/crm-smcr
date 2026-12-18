@@ -68,10 +68,10 @@ export async function POST(request) {
     }
     await uploadPrivate(CV_UPLOAD_BUCKET, path, buffer, file.type);
     return NextResponse.json({ url: fileApiUrl(CV_UPLOAD_BUCKET, path), path: `${CV_UPLOAD_BUCKET}/${path}` });
-  } catch (err) {
-    console.error("Error subiendo CV:", err);
+  } catch {
+    console.error("Error subiendo CV.");
     return NextResponse.json(
-      { error: err.message || "No fue posible completar la carga del CV en este momento. Intente nuevamente." },
+      { error: "No fue posible completar la carga del CV en este momento. Intente nuevamente." },
       { status: 500 }
     );
   }

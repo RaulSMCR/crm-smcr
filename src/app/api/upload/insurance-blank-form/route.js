@@ -49,11 +49,11 @@ export async function POST(request) {
       patientEmail: patient.email,
       patientName: patient.name,
       blankFormUrl: url,
-    }).catch((e) => console.error("[insurance-blank-form] email error:", e));
+    }).catch(() => console.error("[insurance-blank-form] email error."));
 
     return NextResponse.json({ url });
-  } catch (err) {
-    console.error("[upload/insurance-blank-form] Error:", err);
-    return NextResponse.json({ error: err.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("[upload/insurance-blank-form] Error.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

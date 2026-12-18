@@ -70,27 +70,28 @@ export async function POST(request) {
 
     // Procesar claims AWAITING_TEMPLATE de este paciente
     const awaitingClaims = await prisma.insuranceClaim.findMany({
-      where: { patientId, status: "AWAITING_TEMPLATE" },
+      where: { patientId, professionalId, status: "AWAITING_TEMPLATE" },
     });
 
     for (const claim of awaitingClaims) {
-      await prisma.insuranceClaim.update({
-        where: { id: claim.id },
+      const { count } = await prisma.insuranceClaim.updateMany({
+        where: { id: claim.id, patientId, professionalId, status: "AWAITING_TEMPLATE" },
         data: { status: "PENDING_SIGNED_FORM" },
       });
 
+      if (!count) continue;
       sendInsuranceProSignAlert({
         proEmail: profile.user.email,
         patientName: patient.name,
         insuranceName: patient.insuranceName,
         paymentDate: claim.paymentDate,
         templateUrl: url,
-      }).catch((e) => console.error("[insurance-template] sign-alert error:", e));
+      }).catch(() => console.error("[insurance-template] sign-alert error."));
     }
 
     return NextResponse.json({ url });
-  } catch (err) {
-    console.error("[upload/insurance-template] Error:", err);
-    return NextResponse.json({ error: err.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("[upload/insurance-template] Error.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

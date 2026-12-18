@@ -82,6 +82,29 @@ afterEach(() => {
 });
 
 describe("modo «ver como» (F04)", () => {
+  it("un token de vista por sí solo nunca autentica al administrador", async () => {
+    await setCookies({ session: await signAdminViewToken(ADMIN_ID, "USER") });
+    expect(await getSession()).toBeNull();
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un rol retirado aunque no haya cambiado sessionVersion", async () => {
+    await setCookies({ session: await signToken({ sub: ADMIN_ID, role: "ADMIN", sessionVersion: 1 }) });
+    prisma.user.findUnique.mockResolvedValue({ ...ACTIVE_ADMIN, role: "USER" });
+    expect(await getSession()).toBeNull();
+  });
+
+  it.each([null, { id: "pro", isApproved: false }, { id: "otro", isApproved: true }])(
+    "rechaza un perfil profesional ausente, desaprobado o reemplazado (%j)", async professionalProfile => {
+      const role = "PROFESSIONAL";
+      await setCookies({ session: await signToken({
+        sub: "usuario", role, professionalProfileId: "pro", isApproved: true, sessionVersion: 1,
+      }) });
+      prisma.user.findUnique.mockResolvedValue({ ...ACTIVE_ADMIN, role, professionalProfile });
+      expect(await getSession()).toBeNull();
+    }
+  );
+
   it("el token de vista expira en 1 hora, no en 1 día", async () => {
     expect(ADMIN_VIEW_MAX_AGE_SECONDS).toBe(3600);
 

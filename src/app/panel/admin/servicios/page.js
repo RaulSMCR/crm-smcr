@@ -1,3 +1,5 @@
+import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 
@@ -17,6 +19,9 @@ function moneyCRC(value) {
 }
 
 export default async function AdminServiciosPage() {
+  const session = await getSession();
+  if (session?.role !== "ADMIN") redirect("/ingresar");
+
   let services = [];
 
   try {

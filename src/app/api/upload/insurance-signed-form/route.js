@@ -117,8 +117,8 @@ export async function POST(request) {
     }
 
     return NextResponse.json({ ok: true, emailSent, facturaAdjunta: Boolean(factura) });
-  } catch (err) {
-    console.error("[upload/insurance-signed-form] Error:", err);
-    return NextResponse.json({ error: err.message || "Error inesperado." }, { status: 500 });
+  } catch {
+    console.error("[upload/insurance-signed-form] Error.");
+    return NextResponse.json({ error: "Error inesperado." }, { status: 500 });
   }
 }

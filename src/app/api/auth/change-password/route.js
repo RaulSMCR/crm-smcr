@@ -14,7 +14,7 @@ function json(data, status = 200) {
 export async function POST(request) {
   try {
     const session = await getSession();
-    if (!session) return json({ error: "No autorizado." }, 401);
+    if (!session || session.isPreview) return json({ error: "No autorizado." }, 401);
 
     const userId = String(session.sub || session.userId || "");
     if (!userId) return json({ error: "Sesión inválida." }, 401);
@@ -51,14 +51,15 @@ export async function POST(request) {
 
     const passwordHash = await bcrypt.hash(next, 12);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+    const { count } = await prisma.user.updateMany({
+      where: { id: user.id, isActive: true, sessionVersion: session.sessionVersion, passwordHash: user.passwordHash },
+      data: { passwordHash, resetTokenHash: null, resetTokenExp: null, sessionVersion: { increment: 1 } },
     });
+    if (count !== 1) return json({ error: "Sesión vencida. Vuelva a ingresar." }, 401);
 
     return json({ ok: true, message: "Contraseña actualizada con éxito. Su acceso seguro está listo para continuar." }, 200);
-  } catch (e) {
-    console.error("change-password error:", e);
+  } catch {
+    console.error("change-password error");
     return json({ error: "Error interno. Por favor, intente nuevamente para seguir adelante con seguridad." }, 500);
   }
 }

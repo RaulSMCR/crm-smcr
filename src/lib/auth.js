@@ -1,19 +1,11 @@
 // src/lib/auth.js
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT } from "jose";
+import { getSecretKey, verifyToken, verifyAdminViewToken } from "@/lib/session-jwt";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 
-function getSecretKey() {
-  const secret = process.env.SESSION_SECRET;
-
-  if (process.env.NODE_ENV === "production" && (!secret || secret.length < 32)) {
-    throw new Error("Missing or weak SESSION_SECRET. Set a strong value (>= 32 chars) in env.");
-  }
-
-  const effectiveSecret = secret && secret.length >= 16 ? secret : "dev-only-insecure-secret";
-  return new TextEncoder().encode(effectiveSecret);
-}
+export { verifyToken, verifyAdminViewToken };
 
 function sanitizeSessionPayload(payload) {
   if (!payload || typeof payload !== "object") return {};
@@ -31,7 +23,7 @@ function sanitizeSessionPayload(payload) {
 
   if (typeof payload.emailVerified === "boolean") out.emailVerified = payload.emailVerified;
   if (typeof payload.isApproved === "boolean") out.isApproved = payload.isApproved;
-  if (payload.sessionVersion !== undefined) out.sessionVersion = Number(payload.sessionVersion) || 0;
+  if (Number.isSafeInteger(payload.sessionVersion)) out.sessionVersion = payload.sessionVersion;
 
   return out;
 }
@@ -47,12 +39,6 @@ export async function signToken(payload) {
     .sign(secretKey);
 }
 
-export async function verifyToken(token) {
-  const secretKey = getSecretKey();
-  const { payload } = await jwtVerify(token, secretKey);
-  return payload;
-}
-
 export const ADMIN_VIEW_MAX_AGE_SECONDS = 60 * 60;
 
 export async function signAdminViewToken(adminId, role) {
@@ -62,14 +48,6 @@ export async function signAdminViewToken(adminId, role) {
     .setIssuedAt()
     .setExpirationTime(`${ADMIN_VIEW_MAX_AGE_SECONDS}s`)
     .sign(getSecretKey());
-}
-
-export async function verifyAdminViewToken(token) {
-  const { payload } = await jwtVerify(token, getSecretKey());
-  if (payload.purpose !== "admin-view" || !["USER", "PROFESSIONAL"].includes(payload.role)) {
-    return null;
-  }
-  return payload;
 }
 
 export const PREVIEW_BLOCKED_MESSAGE =
@@ -173,7 +151,12 @@ export const getSession = cache(async () => {
         professionalProfile: { select: { id: true, slug: true, specialty: true, licenseNumber: true, isApproved: true } },
       },
     });
-    if (!user?.isActive || Number(session.sessionVersion || 0) !== user.sessionVersion) return null;
+    if (!user?.isActive || session.sessionVersion !== user.sessionVersion || session.role !== user.role) return null;
+    if (user.role === "PROFESSIONAL") {
+      const profile = user.professionalProfile;
+      if (!profile?.isApproved || profile.id !== session.professionalProfileId) return null;
+      session.slug = profile.slug;
+    }
 
     const viewToken = cookieStore.get("admin_view")?.value;
     if (user.role === "ADMIN" && viewToken) {

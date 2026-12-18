@@ -11,12 +11,30 @@ function clean(value, max = 160) {
   return value.trim().slice(0, max);
 }
 
+// Nunca guardar la URL completa: puede incluir credenciales o datos personales.
+function landingPath(value) {
+  if (!value || typeof value !== "string" || !value.startsWith("/")) return "";
+  const [path, query] = value.split("?");
+  if (/^\/(?:panel|mi|pro|verificar-email|cambiar-password)(\/|$)/.test(path)) return "";
+  const search = new URLSearchParams(query);
+  const filtered = new URLSearchParams();
+  for (const key of UTM_KEYS) {
+    if (search.has(key)) filtered.set(key, clean(search.get(key)));
+  }
+  return filtered.size ? path + "?" + filtered : path;
+}
+
 function readStoredAttribution() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
+    const safe = landingPath(parsed.landingPath);
+    if (parsed.landingPath && parsed.landingPath !== safe) {
+      parsed.landingPath = safe;
+      writeStoredAttribution(parsed);
+    }
     return parsed;
   } catch {
     return null;
@@ -75,7 +93,7 @@ function fromSearchParams(searchParams) {
     ...data,
     referrer: getExternalReferrer(),
     capturedAt: new Date().toISOString(),
-    landingPath: `${window.location.pathname}${window.location.search}`,
+    landingPath: landingPath(window.location.pathname + window.location.search),
   };
 }
 
@@ -115,7 +133,7 @@ export function captureMarketingAttribution() {
   writeStoredAttribution({
     referrer,
     capturedAt: new Date().toISOString(),
-    landingPath: `${window.location.pathname}${window.location.search}`,
+    landingPath: landingPath(window.location.pathname + window.location.search),
   });
 }
 

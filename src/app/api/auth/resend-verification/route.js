@@ -43,24 +43,24 @@ export async function POST(req) {
     const tokenHash = sha256Hex(token);
     const expiresAt = ttlToDate(VERIFY_RESEND_TTL_HOURS);
 
-    await prisma.user.update({
-      where: { id: user.id },
+    const { count } = await prisma.user.updateMany({
+      where: { id: user.id, email, isActive: true, emailVerified: false },
       data: {
         verifyTokenHash: tokenHash,
         verifyTokenExp: expiresAt,
       },
     });
 
-    // Envío no bloqueante (no romper UX)
+    if (count !== 1) return genericOk;
     try {
       await sendVerificationEmail(email, token, VERIFY_RESEND_TTL_HOURS);
-    } catch (e) {
-      console.error("RESEND_VERIFICATION_EMAIL_ERROR:", e);
+    } catch {
+      console.error("RESEND_VERIFICATION_EMAIL_ERROR.");
     }
 
     return genericOk;
-  } catch (e) {
-    console.error("resend-verification error:", e);
+  } catch {
+    console.error("resend-verification error.");
     return genericOk;
   }
 }

@@ -1,6 +1,6 @@
 // src/middleware.js
 import { NextResponse } from "next/server";
-import { jwtVerify } from "jose";
+import { sessionKeyAvailable, verifyToken, verifyAdminViewToken } from "@/lib/session-jwt";
 
 // Públicas exactas
 const PUBLIC_EXACT = new Set([
@@ -63,85 +63,13 @@ function estaBajo(pathname, prefix) {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-// ---- Secret defensivo (NO rompe middleware) ----
-function getEncodedKeySafe() {
-  const secret = process.env.SESSION_SECRET;
-
-  // En producción debería existir y ser fuerte
-  if (process.env.NODE_ENV === "production") {
-    if (!secret || secret.length < 32) {
-      console.error("❌ SESSION_SECRET missing/weak in production (middleware).");
-      return null; // señal de misconfig
-    }
-  }
-
-  // Dev/Preview: fallback para no caerse
-  const effective = secret && secret.length >= 16 ? secret : "dev-only-insecure-secret";
-  return new TextEncoder().encode(effective);
-}
-
 function isPublicPath(pathname) {
   if (PUBLIC_EXACT.has(pathname)) return true;
   return PUBLIC_PREFIX.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-function getSafeNext(nextValue) {
-  if (!nextValue) return null;
-  const next = String(nextValue);
-
-  // Debe ser ruta relativa interna
-  if (!next.startsWith("/")) return null;
-  if (next.startsWith("//")) return null;
-
-  // Evitar redirigir a APIs
-  if (next.startsWith("/api")) return null;
-
-  // Evitar bucles raros
-  if (next.startsWith("/ingresar")) return null;
-
-  return next;
-}
-
-async function getPayloadFromCookie(request, encodedKey) {
-  const token = request.cookies.get("session")?.value;
-  if (!token) return null;
-
-  try {
-    const { payload } = await jwtVerify(token, encodedKey, {
-      algorithms: ["HS256"],
-    });
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
-async function getViewPayload(request, encodedKey, adminId) {
-  const token = request.cookies.get("admin_view")?.value;
-  if (!token) return null;
-
-  try {
-    const { payload } = await jwtVerify(token, encodedKey, { algorithms: ["HS256"] });
-    if (payload.purpose !== "admin-view" || payload.sub !== adminId) return null;
-    if (!["USER", "PROFESSIONAL"].includes(payload.role)) return null;
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
 export async function middleware(request) {
   const { pathname, search } = request.nextUrl;
-
-  // A) Ignorar estáticos
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/images") ||
-    pathname === "/favicon.ico" ||
-    pathname.match(/\.(ico|png|jpg|jpeg|svg|gif|webp|css|js|map)$/)
-  ) {
-    return NextResponse.next();
-  }
 
   const isPublic = isPublicPath(pathname);
   const isApiAuth = pathname.startsWith(API_AUTH_PREFIX);
@@ -149,31 +77,6 @@ export async function middleware(request) {
 
   // B) Permitir públicas, /api/auth y webhooks con firma propia
   if (isPublic || isApiAuth || isPublicApiExact) {
-    // si está logueado e intenta /ingresar, mandarlo al "next" si existe, si no a su panel
-    const encodedKey = getEncodedKeySafe();
-    if (encodedKey && pathname === "/ingresar") {
-      const payload = await getPayloadFromCookie(request, encodedKey);
-
-      if (payload?.role) {
-        const nextParam = request.nextUrl.searchParams.get("next");
-        const safeNext = getSafeNext(nextParam);
-
-        if (safeNext) {
-          return NextResponse.redirect(new URL(safeNext, request.url));
-        }
-
-        if (payload.role === "ADMIN") {
-          return NextResponse.redirect(new URL("/panel/admin", request.url));
-        }
-        if (payload.role === "PROFESSIONAL") {
-          return NextResponse.redirect(new URL("/panel/profesional", request.url));
-        }
-        if (payload.role === "USER") {
-          return NextResponse.redirect(new URL("/panel/paciente", request.url));
-        }
-      }
-    }
-
     return NextResponse.next();
   }
 
@@ -182,17 +85,17 @@ export async function middleware(request) {
   if (!rule) return NextResponse.next();
 
   // D) Si falta secret en prod, no rompemos middleware: devolvemos 503/redirect
-  const encodedKey = getEncodedKeySafe();
-  if (!encodedKey) {
+  if (!sessionKeyAvailable()) {
     if (pathname.startsWith("/api")) {
-      return NextResponse.json({ error: "Server misconfigured (SESSION_SECRET)" }, { status: 503 });
+      return NextResponse.json({ error: "Servicio no disponible." }, { status: 503 });
     }
     const url = new URL("/ingresar", request.url);
     url.searchParams.set("error", "server_misconfigured");
     return NextResponse.redirect(url);
   }
 
-  let payload = await getPayloadFromCookie(request, encodedKey);
+  const token = request.cookies.get("session")?.value;
+  let payload = token ? await verifyToken(token).catch(() => null) : null;
 
   // 1) Sin sesión
   if (!payload) {
@@ -200,23 +103,20 @@ export async function middleware(request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const url = new URL("/ingresar", request.url);
-    url.searchParams.set("next", pathname + (search || ""));
+    // Nunca propagar códigos OAuth a otra URL ni a una sesión nueva.
+    const next = pathname === "/panel/profesional/integraciones/callback"
+      ? "/panel/profesional/integraciones" : pathname + (search || "");
+    url.searchParams.set("next", next);
     return NextResponse.redirect(url);
   }
 
   if (payload.role === "ADMIN") {
-    const viewPayload = await getViewPayload(request, encodedKey, String(payload.sub || payload.userId || ""));
-    if (viewPayload) payload = { ...payload, role: viewPayload.role, isApproved: true };
+    const viewToken = request.cookies.get("admin_view")?.value;
+    const view = viewToken ? await verifyAdminViewToken(viewToken).catch(() => null) : null;
+    if (view && view.sub === payload.sub) payload = { ...payload, role: view.role, isApproved: true };
   }
 
-  // 2) Profesional no aprobado
-  if (payload.role === "PROFESSIONAL" && payload.isApproved === false) {
-    if (estaBajo(pathname, "/panel/profesional") || estaBajo(pathname, "/pro")) {
-      return NextResponse.redirect(new URL("/espera-aprobacion", request.url));
-    }
-  }
-
-  // 3) Rol incorrecto
+  // 2) Rol incorrecto
   if (payload.role !== rule.role) {
     if (pathname.startsWith("/api")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
